@@ -1,6 +1,6 @@
 ---
 name: blisolver-video-ingestion
-description: Acquire bilibili.com or YouTube transcripts and optional visual/OCR tracks with BliSolver, or use 制作歌切 to produce audio and draft live lyrics from videos/local media. Use for runtime checks, ingestion, cloud audio production, provider troubleshooting and artifact validation.
+description: Use BliSolver to ingest bilibili.com or YouTube videos, capture and replay Bilibili live room events (直播采集, 弹幕, 礼物, SC, 上舰), or produce song clips and draft live lyrics (制作歌切). Covers runtime checks, MCP jobs, and artifact validation.
 license: MIT. LICENSE.txt has complete terms.
 compatibility: Requires the complete BliSolver checkout/plugin and Python 3.11+ with its dependencies. ASR needs ffmpeg, whisper-cli and GGML weights; vision and OCR have separate optional prerequisites. MCP clients may read guidance and runtime status through resources.
 metadata:
@@ -12,8 +12,9 @@ metadata:
 
 # BliSolver video ingestion
 
-Acquire and normalize video into an Atlas bundle. Keep one authoritative transcript with its
-provenance; summarization, translation, and entity extraction belong downstream.
+Use this entry for video ingestion, Bilibili live room capture, and songcut production. Atlas
+video bundles have one authoritative transcript with provenance. Summary, translation, and entity
+extraction from that transcript belong downstream.
 
 ## Choose an entry and read only its next reference
 
@@ -21,6 +22,7 @@ This file is the shared workflow. Do not preload every reference or script sourc
 
 | Current stage or need | Read before acting |
 |---|---|
+| 直播采集: check a Bilibili live room, capture interactions, read events or stop a capture | [Live capture guide](references/live.md) |
 | 制作歌切: audio cutting, recording dedup, mastering, cloud ASR or live lyrics | [Songcut guide](references/songcut.md) |
 | Local CLI: first operation, flags, language, output fields | [CLI contract](references/cli-contract.md) |
 | MCP: first tool call, modes, polling and errors | [MCP contract](references/mcp-contract.md) |
@@ -54,7 +56,7 @@ If activated from another directory, set `SCRIPTS` to `scripts/` beside the actu
 PATH has `blisolver`, or copy this skill away from its application. The wrapper resolves the
 correct interpreter independently of the caller's working directory; setup failures name the fix.
 
-## Acquisition sequence
+## Video ingestion
 
 1. **Preflight:** run the doctor command above, or read `blisolver://runtime/doctor.json` through
    MCP. It is offline; directory/writability checks may create local cache/output directories.

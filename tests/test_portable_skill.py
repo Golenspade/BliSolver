@@ -271,10 +271,9 @@ def test_doctor_reports_every_stage_gate():
     assert result.returncode in (0, 1), result.stderr
     report = json.loads(result.stdout)
     names = {c["name"] for c in report["checks"]}
-    # The three the previous doctor was missing entirely.
-    assert {"whisper-model", "danmaku-model", "aria2c"} <= names
+    assert {"whisper-model", "danmaku-model", "aria2c", "live-runtime"} <= names
     assert {c["stage"] for c in report["checks"]} <= {
-        "core", "transcript", "vision", "ocr", "danmaku", "auth"
+        "core", "transcript", "vision", "ocr", "danmaku", "auth", "live"
     }
 
 

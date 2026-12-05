@@ -7,6 +7,8 @@
 - The opt-in `songcut` product also makes audio and draft live lyrics. Its cloud interpretation,
   recording matches and vocal-presence candidates use independent artifacts, never Atlas's
   authoritative transcript. Read `skills/blisolver-video-ingestion/references/songcut.md` for it.
+- Bilibili live capture records interactions into independent session artifacts. For its CLI and
+  Agent Plugin workflow, read `skills/blisolver-video-ingestion/references/live.md`.
 
 ## Operating This Repository
 
@@ -35,7 +37,7 @@ Use `skills/blisolver-video-ingestion/references/source-map.md` to locate the im
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python -e ".[mcp,frames,vision,songcut,dev]"
+uv pip install --python .venv/bin/python -e ".[mcp,frames,vision,songcut,live,dev]"
 ```
 
 | Task | Command |

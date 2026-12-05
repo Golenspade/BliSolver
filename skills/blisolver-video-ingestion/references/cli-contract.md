@@ -29,7 +29,7 @@ both of which must precede the verb: `--plugin-root PATH` and `--show-command`.
 | `doctor` | one JSON object with `--json`, otherwise a grouped report | nothing |
 | `ingest` | one result envelope with `--json`, otherwise **nothing** | all progress, warnings, notes |
 | `mcp` | JSON-RPC only | server logs |
-| `live` | one session summary JSON object with `--json`, otherwise **nothing** | all progress, notes |
+| `live` | one room probe or capture result with `--json`, otherwise **nothing** | all progress and diagnostics |
 
 Progress used to share stdout with machine output. It no longer does, and that is load-bearing: it
 is what makes `ingest --json` parseable and what keeps the MCP stdio transport clean.
@@ -56,13 +56,17 @@ is what makes `ingest --json` parseable and what keeps the MCP stdio transport c
 
 ## `live` flags
 
+Read the [live capture guide](live.md) for the MCP workflow and event replay.
+
 | Flag | Effect |
 |---|---|
+| `--probe` | check room status without opening the event feed |
 | `--wait` | wait until stream goes live if currently offline |
-| `--duration SEC` | maximum capture duration in seconds |
-| `--out PATH` | output root directory (default: `./out/live-<room_id>`) |
+| `--wait-timeout SEC` | optional wait limit, requires `--wait` |
+| `--duration SEC` | optional capture limit, counted after startup |
+| `--out PATH` | session directory, defaulting to a unique name under the configured output directory |
 | `--sessdata STR` | Bilibili SESSDATA cookie value (or set `BLISOLVER_SESSDATA` / `SESSDATA`) |
-| `--json` | emit session summary and bundle paths on stdout |
+| `--json` | emit one probe, success, partial, or failure object on stdout |
 
 ## Choosing a transcript-only command
 

@@ -32,6 +32,7 @@ layout, host support and discovery troubleshooting.
 - 📝 **Original-language transcript** (Reuses trustworthy platform captions, or falls back to whisper.cpp)
 - 🖼️ **Per-frame visual notes** (OCR + figure/slide captions via a local vision model)
 - 🎵 **Song-cut production / 制作歌切** — audio cutting, recording deduplication, mastering/QC, optional cloud ASR and draft live lyrics.
+- **Bilibili live capture / 直播采集** — probe a room, capture and replay interaction events, and export a session summary. The CLI and the same Agent Plugin both expose live capture. See the [Live capture guide](skills/blisolver-video-ingestion/references/live.md).
 
 It starts at a URL and ends at `out/<sanitized_title> [<id>-p<part>]/` containing `bundle.md`, `bundle.json`, and `frames/`. It does **not** summarize or extract entities — that lives downstream in Atlas.
 
@@ -119,6 +120,9 @@ python3 -m venv .venv
 test -f .env || cp .env.example .env
 .venv/bin/blisolver doctor          # verify what is ready before spending on media
 ```
+
+For an Agent Plugin runtime with all three workflows, install
+`.[mcp,frames,vision,songcut,live]` in the selected environment.
 
 There is no `transcribe` extra: local ASR runs whisper.cpp through the external `whisper-cli`
 binary plus a GGML model file, neither of which is a Python package. `doctor` checks the binary and

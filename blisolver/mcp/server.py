@@ -2,7 +2,7 @@
 tools so an Agent (Atlas, etc.) can drive the ingestion pipeline — turning the local CLI
 monolith into an Agent-callable service.
 
-Five tools mirror §6:
+Five video tools mirror §6. Songcut and live capture register their own tools on the same server:
 
   * probe_video(url)            -> ProbeResult JSON (sync, cheap, no media)
   * extract_transcript(url, mode) -> job_id          (ASYNC: ingests in a subprocess)
@@ -434,7 +434,10 @@ def build_server(settings: Settings | None = None):
         return _poll_job(_settings, job_id, get_visual_context_payload)
 
     from ..songcut.mcp import register as register_songcut
+    from .live import register as register_live
+
     register_songcut(s, _settings, start_budget, poll_budget, _tool_result)
+    register_live(s, _settings, probe_budget, start_budget, poll_budget, _tool_result)
     return s
 
 

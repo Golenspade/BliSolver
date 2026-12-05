@@ -36,6 +36,7 @@ uv pip install --python <plugin-root>/.venv/bin/python -e "<plugin-root>[mcp]"
 | `vision` | vision-model | frame captioning cannot run; pass `--no-vision` |
 | `ocr` | ocr-isolate | `--ocr` degrades to a no-op |
 | `danmaku` | danmaku-model | `--danmaku` is accepted and then silently ignored |
+| `live` | live-runtime | install the `live` extra in the selected runtime before probing or capturing a live room |
 
 Exit code is 0 when nothing is blocking (warnings included) and 1 only when a `core` check failed.
 Credentials are reported as configured or not; values are never printed.

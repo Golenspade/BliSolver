@@ -34,6 +34,7 @@ TRANSCRIPT = "transcript"  # the Whisper fallback path
 VISION = "vision"          # frames + captioning
 OCR = "ocr"                # burned-in subtitle track
 DANMAKU = "danmaku"        # bilibili audience track
+LIVE = "live"              # bilibili live room capture
 AUTH = "auth"              # provider credentials
 
 _MIN_PYTHON = (3, 11)
@@ -252,6 +253,16 @@ def _auth_check(settings: Settings) -> Check:
     )
 
 
+def _live_check() -> Check:
+    from .live_runtime import require_live_runtime
+
+    try:
+        require_live_runtime()
+    except RuntimeError as exc:
+        return Check("live-runtime", WARN, LIVE, str(exc))
+    return Check("live-runtime", OK, LIVE, "aiohttp and blivedm are importable")
+
+
 def _writable_check(name: str, path: Path, stage: str) -> Check:
     try:
         path.mkdir(parents=True, exist_ok=True)
@@ -279,6 +290,7 @@ def run(settings: Settings | None = None) -> Report:
         _danmaku_check(s),
         _ocr_check(s),
         _auth_check(s),
+        _live_check(),
         _writable_check("cache-dir", s.cache_dir, CORE),
         _writable_check("out-dir", s.out_dir, CORE),
     ]
@@ -300,7 +312,7 @@ def render(report: Report) -> str:
         f"interpreter: {report.interpreter}",
         "",
     ]
-    order = [CORE, AUTH, TRANSCRIPT, VISION, OCR, DANMAKU]
+    order = [CORE, AUTH, TRANSCRIPT, VISION, OCR, DANMAKU, LIVE]
     for stage in order:
         staged = [c for c in report.checks if c.stage == stage]
         if not staged:

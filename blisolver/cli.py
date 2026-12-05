@@ -129,6 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="monitor and acquire live stream interactions (danmaku, gifts, superchat, guards)",
     )
     live_cmd.add_argument("room_id", help="live room ID or live URL (e.g. 21452505 or https://live.bilibili.com/21452505)")
+    live_cmd.add_argument("--probe", action="store_true", help="check room status without capturing")
     live_cmd.add_argument(
         "--wait", action="store_true", help="wait until stream goes live if currently offline"
     )
@@ -136,7 +137,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--duration", type=float, default=None, help="maximum capture duration in seconds"
     )
     live_cmd.add_argument(
-        "--out", default=None, help="output directory for session bundle (default: ./out/live-<room_id>-<session_id>)"
+        "--wait-timeout", type=float, default=None, help="maximum time to wait for live, in seconds"
+    )
+    live_cmd.add_argument(
+        "--out", default=None, help="session directory (default: configured out directory + unique live session name)"
     )
     live_cmd.add_argument(
         "--sessdata", default=None, help="Bilibili SESSDATA cookie value (or set BLISOLVER_SESSDATA env var)"
@@ -502,73 +506,72 @@ def _emit_ingest_result(canonical: Canonical, results) -> None:
 
 
 def _run_live(args) -> int:
-    """`live` verb: monitor and acquire live room interactions into bundles."""
+    """Probe a live room or capture its interaction events into a session bundle."""
     import asyncio
     import os
-    import re
-    from pathlib import Path
-
-    from .live import LiveSession
-
-    raw = str(args.room_id).strip()
-    m = re.search(r"live\.bilibili\.com/(?:blanc/)?(\d+)", raw)
-    if m:
-        room_id = int(m.group(1))
-    else:
-        m = re.search(r"\b(\d+)\b", raw)
-        if not m:
-            _log(f"error: invalid room ID or URL: {args.room_id}")
-            return 1
-        room_id = int(m.group(1))
-
     from uuid import uuid4
 
-    out_dir = Path(args.out) if args.out else Path(f"./out/live-{room_id}-{uuid4().hex}")
-    sessdata = args.sessdata or os.getenv("BLISOLVER_SESSDATA") or os.getenv("SESSDATA")
-
-    session = LiveSession(
-        room_id=room_id,
-        out_dir=out_dir,
-        sessdata=sessdata,
-        wait_for_live=getattr(args, "wait", False),
-        max_duration_s=getattr(args, "duration", None),
+    from .live_runtime import (
+        capture_error,
+        capture_failure,
+        capture_result,
+        parse_room,
+        probe_room,
+        require_live_runtime,
+        validate_capture_timing,
     )
 
-    _log(f"Starting live monitoring for room {room_id} (output: {out_dir})...")
+    session = None
+    sessdata = None
     try:
+        room_id = parse_room(args.room_id)
+        validate_capture_timing(args.wait, args.duration, args.wait_timeout)
+        if args.probe and (args.wait or args.duration is not None or args.out or args.sessdata):
+            raise ValueError("--probe cannot be combined with capture options")
+        settings = Settings.load()
+        require_live_runtime()
+        if args.probe:
+            result = asyncio.run(probe_room(room_id))
+            if args.as_json:
+                print(json.dumps(result, ensure_ascii=False))
+            else:
+                _log(f"Room {room_id}: live={result['is_live']} title={result['title']}")
+            return 0
+
+        from .live import LiveSession
+
+        out_dir = Path(args.out).expanduser() if args.out else (
+            settings.out_dir / f"live-{room_id}-{uuid4().hex}"
+        )
+        sessdata = args.sessdata or os.getenv("BLISOLVER_SESSDATA") or settings.sessdata
+        session = LiveSession(
+            room_id=room_id,
+            out_dir=out_dir,
+            sessdata=sessdata,
+            wait_for_live=args.wait,
+            max_duration_s=args.duration,
+            wait_timeout_s=args.wait_timeout,
+        )
+        _log(f"Starting live monitoring for room {room_id} (output: {out_dir})...")
         summary = asyncio.run(session.run())
     except KeyboardInterrupt:
-        _log("\nLive monitoring cancelled by user.")
-        return 0
-    except Exception as exc:  # noqa: BLE001
-        _log(f"error: live monitoring failed: {exc}")
+        message = "Live capture stopped by user"
+        _log(message)
+        if args.as_json:
+            print(json.dumps(capture_failure(session, message, stopped=True), ensure_ascii=False))
+        return 130
+    except Exception as exc:  # noqa: BLE001 - the CLI reports acquisition errors as data
+        message = capture_error(exc, sessdata)
+        _log(f"error: {message}")
+        if args.as_json:
+            print(json.dumps(capture_failure(session, message), ensure_ascii=False))
         return 1
 
-    if getattr(args, "as_json", False):
-        print(json.dumps({
-            "schema_version": SCHEMA_VERSION,
-            "platform": "bilibili",
-            "room_id": room_id,
-            "real_room_id": summary.real_room_id,
-            "ok": True,
-            "bundle_dir": str(out_dir.resolve()),
-            "bundle_json": str(session.bundle_json_path.resolve()),
-            "bundle_md": str(session.bundle_md_path.resolve()),
-            "events_jsonl": str(session.jsonl_path.resolve()),
-            "summary": summary.model_dump(),
-        }, ensure_ascii=False))
+    if args.as_json:
+        print(json.dumps({"status": "complete", **capture_result(session, summary)}, ensure_ascii=False))
     else:
-        _log("\nLive session completed:")
-        _log(f"  Room ID: {summary.room_id} (Real: {summary.real_room_id})")
-        _log(f"  Anchor: {summary.anchor_name} (UID: {summary.anchor_uid})")
-        _log(f"  Danmaku count: {summary.total_danmaku_count} (Unique senders: {summary.unique_danmaku_senders})")
-        _log(
-            f"  Monetization: ¥{summary.total_monetization_cny:.2f} "
-            f"(Gifts: ¥{summary.total_gold_cny:.2f}, SC: ¥{summary.total_super_chat_cny:.2f}, "
-            f"Guards: ¥{summary.total_guard_cny:.2f})"
-        )
-        _log(f"  Bundle saved to: {out_dir}")
-
+        _log(f"Room {summary.real_room_id}: {summary.total_danmaku_count} danmaku, "
+             f"¥{summary.total_monetization_cny:.2f} recorded. Bundle saved to {out_dir}")
     return 0
 
 

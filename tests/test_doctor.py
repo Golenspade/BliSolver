@@ -20,7 +20,10 @@ import pytest
 from blisolver import doctor
 from blisolver.config import Settings
 
-STAGES = {doctor.CORE, doctor.TRANSCRIPT, doctor.VISION, doctor.OCR, doctor.DANMAKU, doctor.AUTH}
+STAGES = {
+    doctor.CORE, doctor.TRANSCRIPT, doctor.VISION, doctor.OCR, doctor.DANMAKU,
+    doctor.AUTH, doctor.LIVE,
+}
 
 
 def _settings(**overrides) -> Settings:
