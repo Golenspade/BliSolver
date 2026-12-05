@@ -36,10 +36,8 @@ def _ocr_request(settings: Settings) -> dict:
     }
 
 
-def _run_worker(req: dict, settings: Settings) -> dict:
-    """Shell out to the OCR worker; return its parsed JSON response (or an {ok:false,...} envelope
-    on a missing worker/venv or subprocess failure). Never raises — a missing OCR isolate is a
-    no-op, not an ingest-killing error."""
+def run_worker(req: dict, settings: Settings) -> dict:
+    """Run the isolated OCR worker and read its JSON reply."""
     worker = settings.ocr_worker_path
     python = settings.ocr_venv_python
     if not worker or not python:
@@ -62,19 +60,8 @@ def _run_worker(req: dict, settings: Settings) -> dict:
     return json.loads(out)
 
 
-def ocr_subtitle(
-    canonical, video_path: Path, settings: Settings, *, timeout_s: int | None = 1800
-) -> list[Segment]:
-    """Return the burned-in subtitle track for `video_path`, cached per part identity + OCR knobs.
-
-    The dense-sample + det+rec + temporal dedup run is the expensive stage of the pipeline (minutes
-    per video), and its output depends only on the cached video + the fps/band/sim/min_conf knobs,
-    so a memoize under ``cache/ocr/<key>.json`` lets re-ingests skip it.
-
-    `timeout_s` caps the worker wall time; a slow run is a no-op (returns []) rather than hanging
-    an ingest. 1800s default = ~7x the worst calibrated run (≈4-min video at 2fps ≈ 20min worst),
-    so genuine slowness trips it but normal runs never do.
-    """
+def ocr_subtitle(canonical, video_path: Path, settings: Settings) -> list[Segment]:
+    """Return the burned-in subtitle track, cached per part and OCR settings."""
     key = fs_key(
         canonical.platform, canonical.id, canonical.part,
         stage="ocr",
@@ -88,7 +75,7 @@ def ocr_subtitle(
 
     req = _ocr_request(settings)
     req["video"] = str(video_path)
-    resp = _run_worker(req, settings)
+    resp = run_worker(req, settings)
     if not resp.get("ok"):
         # Absent isolate / worker failure → empty track, never cache (so a later setup unblocks it).
         return []

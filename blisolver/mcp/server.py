@@ -185,7 +185,7 @@ def _bundle_from_result(result: dict, part: int) -> str | None:
     return successful[0]["bundle_json"] if len(successful) == 1 else None
 
 
-def job_status(settings: Settings, rec: JobRecord) -> JobStatus:
+def job_status(rec: JobRecord) -> JobStatus:
     """Infer status from the producer's result envelope, then process liveness.
 
     Precedence (most reliable first):
@@ -365,7 +365,7 @@ def _poll_job(settings: Settings, job_id: str, reader) -> CallToolResult:
             "status": "expired",
             "error": "job handle expired after 7 days; start a new extract_transcript job",
         })
-    st = job_status(settings, rec)
+    st = job_status(rec)
     if st.status != "done":
         return _tool_result({"status": st.status, "error": st.error})
     return _tool_result({"status": "done", **reader(_read_bundle(st.bundle_path))})

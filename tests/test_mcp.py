@@ -144,17 +144,17 @@ def _make_rec(tmp_path, *, pid=None, result: dict | None = None, bundle_exists=F
 
 
 def test_job_status_running_when_no_result_yet_and_pid_alive(monkeypatch, tmp_path):
-    settings, rec, _ = _make_rec(tmp_path, pid=99999)
+    _, rec, _ = _make_rec(tmp_path, pid=99999)
     monkeypatch.setattr("blisolver.mcp.server._pid_alive", lambda pid: True)
-    assert job_status(settings, rec).status == "running"
+    assert job_status(rec).status == "running"
 
 
 def test_job_status_done_reads_the_bundle_path_from_the_producer(tmp_path):
     """The store must learn the location from the envelope. A title-prefixed directory is not
     derivable from {platform, id, part}, so any reconstruction fails this test."""
-    settings, rec, bundle_json = _make_rec(tmp_path, bundle_exists=True)
+    _, rec, bundle_json = _make_rec(tmp_path, bundle_exists=True)
     Path(rec.result_path).write_text(json.dumps(_result_envelope(bundle_json)), encoding="utf-8")
-    st = job_status(settings, rec)
+    st = job_status(rec)
     assert st.status == "done"
     assert st.bundle_path == bundle_json
     assert TITLED_DIR in st.bundle_path
@@ -162,20 +162,20 @@ def test_job_status_done_reads_the_bundle_path_from_the_producer(tmp_path):
 
 
 def test_job_status_failed_when_the_envelope_reports_a_part_error(tmp_path):
-    settings, rec, _ = _make_rec(tmp_path)
+    _, rec, _ = _make_rec(tmp_path)
     Path(rec.result_path).write_text(
         json.dumps(_result_envelope(None, error="RuntimeError: whisper-cli not found")),
         encoding="utf-8",
     )
-    st = job_status(settings, rec)
+    st = job_status(rec)
     assert st.status == "failed"
     assert "whisper-cli" in (st.error or "")
 
 
 def test_job_status_failed_when_process_died_without_a_result(tmp_path):
-    settings, rec, _ = _make_rec(tmp_path, pid=None)
+    _, rec, _ = _make_rec(tmp_path, pid=None)
     Path(rec.log_path).write_text("boom: whisper-cli not found", encoding="utf-8")
-    st = job_status(settings, rec)
+    st = job_status(rec)
     assert st.status == "failed"
     assert "whisper-cli" in (st.error or "")
 

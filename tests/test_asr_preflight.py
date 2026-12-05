@@ -197,7 +197,7 @@ def test_auto_part_failure_preserves_subtitle_sibling_and_clean_json(monkeypatch
     monkeypatch.setattr(cli, "select_provider", lambda url: Provider())
     monkeypatch.setattr(cli, "download_audio", forbidden)
     result = cli.main([
-        "ingest", URL, "--all-parts", "--no-vision", "--json", "--scene-threshold", "0.4",
+        "ingest", URL, "--all-parts", "--no-vision", "--json",
     ])
     assert result == 1
     output = capsys.readouterr()
@@ -206,5 +206,3 @@ def test_auto_part_failure_preserves_subtitle_sibling_and_clean_json(monkeypatch
     assert first["ok"] is False and "ASRPreflightError" in first["error"]
     assert second["ok"] is True and second["transcript_source"] == "human-sub"
     assert Path(second["bundle_json"]).is_file()
-    assert "deprecated" in output.err
-    assert "deprecated" not in output.out

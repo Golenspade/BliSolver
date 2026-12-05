@@ -81,7 +81,7 @@ def test_human_chinese_outranks_ai_chinese_which_outranks_foreign():
 
 def test_clean_chinese_track_is_taken_without_any_fallback():
     acq = _acquire(
-        _info(**{"ai-zh": 1, "ai-en": 1}), CANONICAL, Settings(),
+        _info(**{"ai-zh": 1, "ai-en": 1}), Settings(),
         _fetcher({"ai-zh": CLEAN_ZH, "ai-en": CLEAN_EN}),
     )
     assert acq.lang == "ai-zh"
@@ -92,7 +92,7 @@ def test_clean_chinese_track_is_taken_without_any_fallback():
 
 def test_censored_chinese_falls_through_to_the_foreign_track():
     acq = _acquire(
-        _info(**{"ai-zh": 1, "ai-en": 1}), CANONICAL, Settings(),
+        _info(**{"ai-zh": 1, "ai-en": 1}), Settings(),
         _fetcher({"ai-zh": CENSORED_ZH, "ai-en": CLEAN_EN}),
     )
     assert acq.lang == "ai-en"
@@ -104,7 +104,7 @@ def test_censored_chinese_falls_through_to_the_foreign_track():
 def test_the_rejection_records_which_marker_fired():
     """A textual heuristic must show its evidence; `**` and `和X` are not proof of censorship."""
     acq = _acquire(
-        _info(**{"ai-zh": 1, "ai-en": 1}), CANONICAL, Settings(),
+        _info(**{"ai-zh": 1, "ai-en": 1}), Settings(),
         _fetcher({"ai-zh": CENSORED_ZH, "ai-en": CLEAN_EN}),
     )
     ((key, why),) = acq.rejected
@@ -116,7 +116,7 @@ def test_the_rejection_records_which_marker_fired():
 def test_fallback_is_not_a_language_proxy_when_it_lands_on_chinese():
     """ai-zh censored but a clean human zh track exists: a detour, not a language substitution."""
     acq = _acquire(
-        _info(**{"ai-zh": 1, "zh-Hans": 1}), CANONICAL, Settings(),
+        _info(**{"ai-zh": 1, "zh-Hans": 1}), Settings(),
         _fetcher({"zh-Hans": CENSORED_ZH, "ai-zh": CLEAN_ZH}),
     )
     assert acq.lang == "ai-zh"
@@ -126,7 +126,7 @@ def test_fallback_is_not_a_language_proxy_when_it_lands_on_chinese():
 
 def test_every_track_censored_yields_no_acquisition():
     acq = _acquire(
-        _info(**{"ai-zh": 1, "zh-Hans": 1}), CANONICAL, Settings(),
+        _info(**{"ai-zh": 1, "zh-Hans": 1}), Settings(),
         _fetcher({"ai-zh": CENSORED_ZH, "zh-Hans": CENSORED_ZH}),
     )
     assert acq is None
@@ -135,7 +135,7 @@ def test_every_track_censored_yields_no_acquisition():
 def test_acquire_writes_nothing_to_stdout(capsys):
     """stdout is reserved for machine-readable output; the rejection travels in the return value."""
     _acquire(
-        _info(**{"ai-zh": 1, "ai-en": 1}), CANONICAL, Settings(),
+        _info(**{"ai-zh": 1, "ai-en": 1}), Settings(),
         _fetcher({"ai-zh": CENSORED_ZH, "ai-en": CLEAN_EN}),
     )
     assert capsys.readouterr().out == ""
@@ -183,7 +183,6 @@ def _outcome_for(monkeypatch, tracks: dict[str, list[Segment]], order: list[str]
     provider = BilibiliProvider()
     info = _info(**{k: 1 for k in order})
     monkeypatch.setattr(biliprov, "extract_info", lambda url, s: info)
-    monkeypatch.setattr(provider, "_view", lambda c, s, **k: None)
     monkeypatch.setattr(provider, "_part1_segments", lambda c, s: None)
     monkeypatch.setattr(
         biliprov, "evaluate",

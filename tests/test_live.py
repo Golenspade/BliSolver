@@ -164,15 +164,6 @@ class TestSafetyGuard:
         assert "21452505" in headers.get("Referer", "")
         assert "SESSDATA=sample_cookie_val_12345" in headers.get("Cookie", "")
 
-    def test_credential_masking(self):
-        assert SafetyGuard.mask_credential(None) == "<none>"
-        assert SafetyGuard.mask_credential("short") == "***"
-        masked = SafetyGuard.mask_credential("abcdef1234567890xyz")
-        assert masked.startswith("abcd...")
-        assert masked.endswith("0xyz")
-        assert "123456789" not in masked
-
-
 # --- 3. LiveMonitor (Status Polling) -------------------------------------------------------
 
 

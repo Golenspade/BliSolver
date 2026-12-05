@@ -218,8 +218,6 @@ blisolver mcp
 字幕存取失敗時，`partial` 結果仍保留中繼資料，字幕可用性需進一步確認。
 遇到 HTTP 403、412 或 429 時，請暫停請求並先檢查存取條件。
 
-可使用 [10 部知識影片和 Vlog 候選](docs/testing/video-bucket-20260905.md) 分階段驗證。
-
 ## 📖 輸出格式
 
 隨選影片的產出預設位於 `out/<sanitized_title> [<id>-p<part>]/`：

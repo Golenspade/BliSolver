@@ -1,8 +1,4 @@
-"""CLI entry point (SPEC §9). Orchestrates resolve -> probe -> transcript -> frames -> merge.
-
-Build state: spine (resolve, subtitle probe, bundle write) is live. Whisper/frames/vision call
-their stage modules, which fail loud until their build step lands.
-"""
+"""Probe and ingest videos, capture live events, produce song cuts, and serve MCP."""
 
 from __future__ import annotations
 
@@ -74,10 +70,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--dedup-threshold", type=int, default=None,
         help="phash hamming distance to collapse near-duplicate frames (default: 10)",
     )
-    ingest.add_argument(
-        "--scene-threshold", type=float, default=None,
-        help="DEPRECATED, ignored (D13 replaced scene-cut detection); use --dedup-threshold",
-    )
     ingest.add_argument("--out", default=None, help="output root (default: ./out)")
     ingest.add_argument(
         "--no-frame-images", action="store_true", help="omit PNGs from out/ (D8)"
@@ -97,9 +89,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ingest.add_argument(
         "--ocr", action="store_true",
-        help="opt-in: detect + OCR burned-in (hard) subtitles into an independent `ocr` track "
-             "(Phase C; runs an isolated OCR worker — requires .ocr-venv). Auto: only runs when fewer "
-             "hardsubs are detected than a soft-subtitle track left unset or rejected.",
+        help="detect burned-in subtitles and OCR them into a separate track (requires .ocr-venv)",
     )
     ingest.add_argument(
         "--force-ocr", action="store_true",
@@ -160,19 +150,11 @@ def parse_args(argv=None) -> argparse.Namespace:
     return build_parser().parse_args(argv)
 
 
-def apply_overrides(settings: Settings, args) -> list[str]:
-    """Apply CLI levers onto Settings; return human-readable warnings for the caller to print."""
-    warnings: list[str] = []
+def apply_overrides(settings: Settings, args) -> None:
     if args.out:
         settings.out_dir = Path(args.out)
     if args.dedup_threshold is not None:
         settings.phash_dedup_threshold = args.dedup_threshold
-    if getattr(args, "scene_threshold", None) is not None:
-        warnings.append(
-            "--scene-threshold is deprecated and ignored (D13 replaced scene-cut detection "
-            "with periodic-sample + phash dedup); use --dedup-threshold instead."
-        )
-    return warnings
 
 
 def decide_transcript(canonical, meta, settings, args):
@@ -304,7 +286,7 @@ def process_part(canonical: Canonical, settings: Settings, args) -> dict:
         else:
             interactions = provider.fetch_interactions(canonical, settings)
 
-    ocr_track = _maybe_ocr(canonical, settings, args, transcript, log=_log)
+    ocr_track = _maybe_ocr(canonical, settings, args)
 
     # Phase D fusion: provenance tags are already on the segments (transcribe/provider outlets);
     # fuse annotates diagnostics (ASR hallucination + OCR cross-verification) onto the
@@ -359,7 +341,7 @@ def process_part(canonical: Canonical, settings: Settings, args) -> dict:
     }
 
 
-def _maybe_ocr(canonical, settings, args, transcript, *, log) -> list | None:
+def _maybe_ocr(canonical, settings, args) -> list[Segment] | None:
     """Phase C: detect, then OCR, the burned-in subtitle track into an independent `ocr` track.
 
     Skips entirely when `--ocr` is off. With `--ocr`: probes hardsubs unless `--force-ocr` is set,
@@ -370,28 +352,28 @@ def _maybe_ocr(canonical, settings, args, transcript, *, log) -> list | None:
     if not getattr(args, "ocr", False):
         return None
     if not settings.ocr_worker_path or not settings.ocr_venv_python:
-        log(f"[{canonical.id} p{canonical.part}] --ocr skipped: OCR isolate not configured "
-            f"(.ocr-venv or scripts/ocr_worker.py missing; Phase C setup)")
+        _log(f"[{canonical.id} p{canonical.part}] --ocr skipped: OCR isolate not configured "
+             "(.ocr-venv or scripts/ocr_worker.py missing)")
         return None
 
     from .detect_hardsubs import detect_hardsubs
     from .frames import download_video
     from .ocr import ocr_subtitle
 
-    log(f"[{canonical.id} p{canonical.part}] OCR: preparing video...")
+    _log(f"[{canonical.id} p{canonical.part}] OCR: preparing video...")
     video = download_video(canonical, settings)
 
     if not getattr(args, "force_ocr", False):
         verdict = detect_hardsubs(canonical, video, settings)
-        log(f"[{canonical.id} p{canonical.part}] OCR: hardsub detect -> "
-            f"{'present' if verdict.has_hardsubs else 'absent'} "
-            f"(conf={verdict.confidence}, {verdict.positive}/{verdict.sampled}; {verdict.reason})")
+        _log(f"[{canonical.id} p{canonical.part}] OCR: hardsub detect -> "
+             f"{'present' if verdict.has_hardsubs else 'absent'} "
+             f"(conf={verdict.confidence}, {verdict.positive}/{verdict.sampled}; {verdict.reason})")
         if not verdict.has_hardsubs:
             return None
 
-    log(f"[{canonical.id} p{canonical.part}] OCR: dense-sample pass (this can take minutes)...")
+    _log(f"[{canonical.id} p{canonical.part}] OCR: dense-sample pass (this can take minutes)...")
     segs = ocr_subtitle(canonical, video, settings)
-    log(f"[{canonical.id} p{canonical.part}] OCR: {len(segs)} burned-in cues")
+    _log(f"[{canonical.id} p{canonical.part}] OCR: {len(segs)} burned-in cues")
     return segs or None
 
 
@@ -436,8 +418,7 @@ def _run_probe(args) -> int:
 
 def _run_ingest(args) -> int:
     settings = Settings.load()
-    for w in apply_overrides(settings, args):
-        _log(f"[warn] {w}")
+    apply_overrides(settings, args)
 
     # Resolution may itself use the network (short URLs), before per-part work begins.
     # Forced ASR therefore needs its mandatory local dependencies even before resolve.

@@ -43,7 +43,6 @@ class BilibiliProvider:
             host.endswith("bilibili.com")
             or host.endswith("bilibili.tv")
             or host.endswith("b23.tv")
-            or host.endswith("player.bilibili.com")
         )
 
     def resolve(self, url: str) -> Canonical:
@@ -134,13 +133,12 @@ class BilibiliProvider:
             return None
         try:
             p1_url = part_url(canonical.url, 1)
-            p1 = Canonical(canonical.platform, canonical.id, 1, p1_url)
             p1_info = extract_info(p1_url, settings)
-            return fetch_subtitle_segments(p1_info, p1, settings)
+            return fetch_subtitle_segments(p1_info, settings)
         except Exception:  # noqa: BLE001 - tier-2 is an optional guard, never fatal
             return None
 
-    def fetch_subtitle(self, canonical, settings, meta, *, pinned_lang=None, opener=None):
+    def fetch_subtitle(self, canonical, settings, meta, *, pinned_lang=None):
         """Full bilibili trust decision → SubtitleOutcome.
 
         `pinned_lang` is not honoured for track selection here: the candidate order is fixed by
@@ -155,11 +153,9 @@ class BilibiliProvider:
         substitution by comparing the two.
         """
         info = extract_info(canonical.url, settings)
-        view = self._view(canonical, settings, opener=opener)
         sub = subtitle_probe(
             info, canonical, settings,
             part1_segments=self._part1_segments(canonical, settings),
-            view=view,
         )
         if not sub.found:
             return SubtitleOutcome(

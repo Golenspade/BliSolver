@@ -20,7 +20,7 @@ map below and does not require loading the entire operating workflow.
 
 ## Sources of Truth
 
-When sources disagree, trust current source and tests; then `PROTOCOL.md`; then `SPEC.md` and the root `README.md` where they agree with code; then `CONTEXT.md`. Dated files under `docs/` are history and rationale only.
+When sources disagree, trust current source and tests; then `PROTOCOL.md`; then `SPEC.md` and the root `README.md` where they agree with code; then `CONTEXT.md`. Historical plans and validation records are available in Git history.
 
 Use `skills/blisolver-video-ingestion/references/source-map.md` to locate the implementing source. Do not turn historical plans into current requirements.
 

@@ -32,8 +32,6 @@ import sys
 
 from _runtime import RuntimeError_, emit, fail, resolve_runtime, run_cli
 
-WRAPPER_FLAGS = {"--plugin-root", "--show-command", "--"}
-
 
 def _split_argv(argv: list[str]) -> tuple[str | None, bool, list[str]]:
     """Peel leading wrapper flags off the front; everything after belongs to the CLI.

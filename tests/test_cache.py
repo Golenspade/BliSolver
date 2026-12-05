@@ -20,13 +20,13 @@ def test_different_params_produce_different_keys():
 
 
 def test_param_order_does_not_matter():
-    a = stage_key("bilibili.com", "BV1", 1, scene_threshold=27.0, phash=5)
-    b = stage_key("bilibili.com", "BV1", 1, phash=5, scene_threshold=27.0)
+    a = stage_key("bilibili.com", "BV1", 1, interval=6.0, phash=5)
+    b = stage_key("bilibili.com", "BV1", 1, phash=5, interval=6.0)
     assert a == b
 
 
 def test_base_identity_unchanged_when_params_added():
     # D6: changing a stage param must not invalidate the whole video's cache.
     base = stage_key("bilibili.com", "BV1", 2)
-    keyed = stage_key("bilibili.com", "BV1", 2, scene_threshold=30.0)
+    keyed = stage_key("bilibili.com", "BV1", 2, interval=6.0)
     assert keyed.startswith(base + "#")

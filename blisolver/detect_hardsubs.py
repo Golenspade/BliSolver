@@ -12,13 +12,12 @@ the detect knob set — re-ingests of the same part skip the probe.
 """
 from __future__ import annotations
 
-import json
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from .cache import fs_key, load_json, save_json
 from .config import Settings
+from .ocr import run_worker
 
 
 @dataclass(frozen=True)
@@ -49,33 +48,6 @@ def _detect_request(settings: Settings) -> dict:
     }
 
 
-def _run_worker(req: dict, settings: Settings) -> dict:
-    """Shell out to the OCR worker; return its parsed JSON response (or an {ok:false,...} envelope
-    on a missing worker/venv or subprocess failure). Never raises — a missing OCR isolate is a
-    no-op, not an ingest-killing error."""
-    worker = settings.ocr_worker_path
-    python = settings.ocr_venv_python
-    if not worker or not python:
-        return {"ok": False, "error": "OCR worker or venv python not configured (Phase C isolate absent)"}
-    try:
-        proc = subprocess.run(
-            [python, worker],
-            input=json.dumps(req, ensure_ascii=False),
-            capture_output=True, text=True, check=False,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return {"ok": False, "error": f"could not launch OCR worker: {type(exc).__name__}: {exc}"}
-    # The worker writes exactly one JSON line to stdout; stderr carries diagnostics.
-    out = (proc.stdout or "").strip()
-    if not out:
-        return {
-            "ok": False,
-            "error": f"OCR worker returned no stdout (rc={proc.returncode}; stderr: "
-                     f"{proc.stderr.strip()[:400]})",
-        }
-    return json.loads(out)
-
-
 def detect_hardsubs(
     canonical, video_path: Path, settings: Settings
 ) -> HardsubResult:
@@ -98,7 +70,7 @@ def detect_hardsubs(
 
     req = _detect_request(settings)
     req["video"] = str(video_path)
-    resp = _run_worker(req, settings)
+    resp = run_worker(req, settings)
     if not resp.get("ok"):
         reason = resp.get("error", "detect failed")
         # Absent isolate / failure → absent verdict, never cache (so a later setup unblocks it).
