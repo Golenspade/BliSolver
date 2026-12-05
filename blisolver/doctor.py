@@ -240,6 +240,12 @@ def _auth_check(settings: Settings) -> Check:
     """Presence only. A credential's value never enters this report."""
     if settings.sessdata:
         return Check("provider-auth", OK, AUTH, "SESSDATA is configured (value not shown)")
+    if not settings.browser_cookies_enabled:
+        return Check(
+            "provider-auth", WARN, AUTH,
+            "anonymous acquisition selected; public media can be processed, and login-only "
+            "bilibili captions may require local Whisper fallback",
+        )
     if settings.cookies_profile:
         return Check(
             "provider-auth", OK, AUTH,
@@ -248,8 +254,8 @@ def _auth_check(settings: Settings) -> Check:
     return Check(
         "provider-auth", WARN, AUTH,
         f"no SESSDATA and no named profile; relying on the default {settings.cookies_browser} "
-        f"profile being logged in. bilibili AI subtitle tracks are only visible to a logged-in "
-        f"session, so a cold browser degrades every bilibili video to Whisper",
+        f"profile being available. For a headless public-video run, set "
+        f"BLISOLVER_COOKIES_BROWSER=none and check local Whisper readiness",
     )
 
 

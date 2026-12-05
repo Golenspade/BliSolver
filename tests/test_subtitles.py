@@ -31,6 +31,12 @@ def test_ydl_opts_browser_cookies_false_omits_cookie_jar():
     assert "cookiesfrombrowser" not in opts
 
 
+def test_ydl_opts_supports_explicit_anonymous_mode():
+    opts = ydl_opts(Settings(cookies_browser="none"))
+    assert "cookiesfrombrowser" not in opts
+    assert "Cookie" not in opts["http_headers"]
+
+
 def test_ydl_opts_wires_detected_js_runtime():
     # issue #5: a detected JS runtime is handed to yt-dlp so it uses YouTube's real web player
     # client instead of degrading to a stripped/blocked response.

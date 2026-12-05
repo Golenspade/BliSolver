@@ -96,12 +96,12 @@ def register(server, settings, start_budget, poll_budget, tool_result):
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False,
                                             idempotent_hint=False, open_world_hint=True))
-    def make_songcut(manifest: dict, output: str | None = None) -> dict:
+    def make_songcut(manifest: dict, output: str | None = None):
         """Start 制作歌切 from a songcut manifest; may download audio and call paid APIs.
         Read blisolver://guidance/references/songcut.md. Poll get_songcut(job_id).
         Draft audio/lyrics artifacts are independent of Atlas. Reuse output for recovery."""
         start_budget.check()
-        return start(manifest, settings, output)
+        return tool_result(start(manifest, settings, output))
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def get_songcut(job_id: SongcutJobId):

@@ -54,6 +54,10 @@ class ViewError(Exception):
     """Raised when web-interface/view responds with a non-zero `code`."""
 
 
+class BrowserCookiesUnavailable(ViewError):
+    """The configured browser cookie jar could not be opened."""
+
+
 class ViewPage(BaseModel):
     """One entry of a (possibly multi-part) video, from `data.pages[]` (or synthesized)."""
 
@@ -109,7 +113,13 @@ def _opener(settings: Settings):
     """urllib opener carrying the same browser/SESSDATA cookies yt-dlp uses, + the Referer
     bilibili's CDN requires."""
     with yt_dlp.YoutubeDL(ydl_opts(settings)) as ydl:
-        jar = ydl.cookiejar
+        try:
+            jar = ydl.cookiejar
+        except yt_dlp.utils.DownloadError as exc:
+            raise BrowserCookiesUnavailable(
+                "Could not read configured browser cookies. For public videos in a headless "
+                "runtime, set BLISOLVER_COOKIES_BROWSER=none, or configure a readable login."
+            ) from exc
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     op.addheaders = [("Referer", REFERER), ("User-Agent", _UA)]
     return op

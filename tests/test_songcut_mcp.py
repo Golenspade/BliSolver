@@ -8,7 +8,7 @@ pytest.importorskip("mcp")
 
 from blisolver.config import Settings
 from blisolver.mcp.server import build_server
-from blisolver.songcut.mcp import poll, start
+from blisolver.songcut.mcp import poll
 
 
 def test_new_tools_are_registered():
@@ -33,9 +33,21 @@ def test_songcut_missing_job_wire_contract(tmp_path, mode):
 
 
 def test_mcp_real_worker_persisted_result_after_server_restart(songcut_wav, tmp_path):
+    from mcp.client import Client
+
     from blisolver.songcut.mcp import _LOCK, _PROCS
+
     settings = Settings(data_dir=tmp_path, cache_dir=tmp_path / "cache", out_dir=tmp_path / "out")
-    job = start({"clips": [{"id": "song", "source": str(songcut_wav())}]}, settings)
+
+    async def start_job():
+        async with Client(build_server(settings)) as client:
+            response = await client.call_tool("make_songcut", {
+                "manifest": {"clips": [{"id": "song", "source": str(songcut_wav())}]},
+            })
+            assert not response.is_error
+            return response.structured_content
+
+    job = asyncio.run(start_job())
     deadline = time.monotonic()+40
     while time.monotonic() < deadline:
         result = poll(job["job_id"], settings)

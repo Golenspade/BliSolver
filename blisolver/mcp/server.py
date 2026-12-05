@@ -39,6 +39,7 @@ from pydantic import Field
 
 from .. import __version__
 from ..config import PROJECT_ROOT, Settings
+from ..player_api import BrowserCookiesUnavailable
 from ..probe import probe as _probe
 from ..providers.base import select_provider
 from ..transcribe import require_whisper_runtime
@@ -390,14 +391,17 @@ def build_server(settings: Settings | None = None):
         First read resources/read blisolver://guidance/SKILL.md for the workflow."""
         probe_budget.check()
         canonical = select_provider(url).resolve(url)
-        return _tool_result(_probe(canonical, _settings).model_dump())
+        try:
+            return _tool_result(_probe(canonical, _settings).model_dump())
+        except BrowserCookiesUnavailable as exc:
+            return _tool_result({"status": "failed", "error": str(exc)})
 
     @s.tool(annotations=ToolAnnotations(
         read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True,
     ))
     def extract_transcript(
         url: str, mode: Literal["auto", "force_whisper", "force_ocr"] = "auto"
-    ) -> dict:
+    ) -> CallToolResult:
         """Start an async ingest job. Returns {job_id, status:'running'} immediately. Poll
         get_transcript(job_id) until status=='done'. mode: 'auto' (CC->AI->whisper),
         'force_whisper' (skip subs), 'force_ocr' (also run burned-in OCR).
@@ -407,8 +411,10 @@ def build_server(settings: Settings | None = None):
         First read resources/read blisolver://guidance/SKILL.md for the workflow."""
         start_budget.check()
         rec = start_ingest_job(url, mode, _settings)
-        return {"job_id": rec.job_id, "status": "running", "canonical_id": rec.canonical_id,
-                "part": rec.part, "mode": rec.mode}
+        return _tool_result({
+            "job_id": rec.job_id, "status": "running", "canonical_id": rec.canonical_id,
+            "part": rec.part, "mode": rec.mode,
+        })
 
     @s.tool(annotations=read_local)
     def get_transcript(job_id: JobId) -> CallToolResult:

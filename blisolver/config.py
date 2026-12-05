@@ -191,6 +191,10 @@ class Settings:
 
     tool_version: str = TOOL_VERSION
 
+    @property
+    def browser_cookies_enabled(self) -> bool:
+        return self.cookies_browser.strip().lower() not in {"", "none"}
+
     @classmethod
     def load(cls) -> Settings:
         load_dotenv(PROJECT_ROOT / ".env")

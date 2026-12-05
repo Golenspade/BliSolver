@@ -19,6 +19,8 @@ deliberately do not.
   an authenticated session. `BLISOLVER_COOKIES_BROWSER` selects the browser (chrome by default),
   `BLISOLVER_COOKIES_PROFILE` a named profile, and `SESSDATA` is the headless fallback. Requests
   carry the bilibili referer where required.
+* For a headless public-video workflow, set `BLISOLVER_COOKIES_BROWSER=none` to skip reading a
+  browser profile. Local Whisper can cover public media when login-only captions are unavailable.
 * Candidate track order is **fixed** and `--lang` does not influence it. The CLI prints a note when
   `--lang` is passed for a bilibili URL so the flag is not silently swallowed.
 * Accepted tracks pass a source-aware quality gate plus duration and part-match assertions.

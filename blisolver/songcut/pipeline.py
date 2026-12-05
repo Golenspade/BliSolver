@@ -119,9 +119,14 @@ def run(manifest: Manifest, out: Path, settings: Settings | None = None,
                     time.sleep(max(0, manifest.download_interval - (time.monotonic()-last_download)))
                     last_download = time.monotonic()
                 source = acquire(clip, settings, state, engine)
-                if clip.start >= source["duration"] or (clip.end is not None and
-                                                       clip.end > source["duration"]+.1):
-                    raise ValueError("clip range is outside source audio")
+                source_duration = source["duration"]
+                if clip.start >= source_duration:
+                    raise ValueError(f"clip start must be before decoded audio end ({source_duration:.3f}s)")
+                if clip.end is not None and clip.end > source_duration + .1:
+                    raise ValueError(
+                        f"clip end exceeds decoded audio duration ({source_duration:.3f}s); "
+                        "omit end to cut through the end of the audio"
+                    )
                 reference = Path(clip.reference_lyrics).read_text(encoding="utf-8") if clip.reference_lyrics else ""
                 cut_key = identity({"source": source["sha256"], "start": clip.start,
                                     "end": clip.end, "ffmpeg": engine.version, "version": PIPELINE_VERSION})
