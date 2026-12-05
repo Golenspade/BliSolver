@@ -132,8 +132,8 @@ def ydl_opts(
 
     `browser_cookies=False` omits the `cookiesfrombrowser` jar (issue #1): YouTube extraction
     breaks ("Requested format is not available") when a logged-in browser session is attached,
-    so YouTube callers opt out unless the user opts in via BLISOLVER_YT_COOKIES. bilibili keeps
-    the jar (its default, cookies effectively required).
+    so YouTube callers opt out unless the user opts in via BLISOLVER_YT_COOKIES. Bilibili uses
+    browser cookies by default. Explicit anonymous configuration also skips the jar.
 
     `external_downloader=False` keeps aria2c out of the media download (issue #3): aria2c's
     parallel connections are a throttled-bilibili-CDN optimization; YouTube throttles them to a
@@ -172,7 +172,7 @@ def ydl_opts(
         opts["http_chunk_size"] = 10 * 1024 * 1024
     if settings.sessdata:
         headers["Cookie"] = f"SESSDATA={settings.sessdata}"
-    elif browser_cookies:
+    elif browser_cookies and settings.browser_cookies_enabled:
         profile = settings.cookies_profile or None
         opts["cookiesfrombrowser"] = (settings.cookies_browser, profile, None, None)
     if settings.ffmpeg_path:

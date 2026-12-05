@@ -13,7 +13,7 @@ import asyncio
 import json
 import logging
 from collections import Counter
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -29,7 +29,7 @@ from .models import (
     LiveSessionSummary,
     LiveSuperChatRecord,
 )
-from .monitor import LiveMonitor
+from .monitor import LiveMonitor, RoomInfoError
 from .safety import SafetyGuard
 
 logger = logging.getLogger(__name__)
@@ -46,12 +46,14 @@ class LiveSession:
         wait_for_live: bool = True,
         max_duration_s: float | None = None,
         safety: SafetyGuard | None = None,
+        wait_timeout_s: float | None = None,
     ):
         self.room_id = room_id
         self.out_dir = Path(out_dir)
         self.sessdata = sessdata
         self.wait_for_live = wait_for_live
         self.max_duration_s = max_duration_s
+        self.wait_timeout_s = wait_timeout_s
         self.safety = safety or SafetyGuard()
 
         self.event_queue: asyncio.Queue[LiveEvent] = asyncio.Queue(maxsize=100000)
@@ -70,6 +72,11 @@ class LiveSession:
         self._capture_complete = True
         self._dropped_event_count = 0
         self._finished = False
+        self.finalizing = False
+
+    @property
+    def owns_output(self) -> bool:
+        return self._owns_output
 
     @property
     def jsonl_path(self) -> Path:
@@ -106,15 +113,23 @@ class LiveSession:
         # Refuse ambiguous append/resume rather than mixing broadcasts.
         if self.jsonl_path.exists():
             raise FileExistsError(f"Session journal already exists: {self.jsonl_path}")
+        if self.bundle_json_path.exists() or self.bundle_md_path.exists():
+            raise FileExistsError(f"Session summary already exists in {self.out_dir}")
         self.jsonl_path.touch(exist_ok=False)
         self._owns_output = True
         self._monitor = LiveMonitor(self.room_id, safety=self.safety)
 
         if self.wait_for_live:
             logger.info("Waiting for room %s to go live...", self.room_id)
-            self._room_info = await self._monitor.wait_until_live()
+            try:
+                async with asyncio.timeout(self.wait_timeout_s):
+                    self._room_info = await self._monitor.wait_until_live()
+            except TimeoutError as exc:
+                raise RoomInfoError(f"Timed out waiting for room {self.room_id} to go live") from exc
         else:
             self._room_info = await self._monitor.check_status()
+            if self._room_info.get("is_live") is False:
+                raise RoomInfoError(f"Room {self.room_id} is not live; enable wait to start later")
 
         self._start_time = datetime.now(UTC)
         self._is_active = True
@@ -171,11 +186,15 @@ class LiveSession:
             raise errors[0]
         return summary
 
-    async def run(self) -> LiveSessionSummary:
+    async def run(
+        self, *, on_started: Callable[[dict[str, Any]], None] | None = None
+    ) -> LiveSessionSummary:
         """Run the session lifecycle from start until stream ends or max_duration expires."""
         failure = None
         try:
-            await self.start()
+            info = await self.start()
+            if on_started is not None:
+                on_started(info)
             deadline = (
                 asyncio.get_running_loop().time() + self.max_duration_s
                 if self.max_duration_s is not None else None
@@ -193,7 +212,16 @@ class LiveSession:
                     raise self._collector.failure
                 if self._collector.overflow_count:
                     raise RuntimeError("Live event queue overflow: capture is incomplete")
-                info = await self._monitor.check_status()
+                if deadline is not None and asyncio.get_running_loop().time() >= deadline:
+                    break
+                probe_timeout = asyncio.timeout_at(deadline)
+                try:
+                    async with probe_timeout:
+                        info = await self._monitor.check_status()
+                except TimeoutError:
+                    if not probe_timeout.expired():
+                        raise
+                    break
                 if info["is_live"] is False:
                     break
         except BaseException as exc:
@@ -201,6 +229,7 @@ class LiveSession:
             failure = exc
             raise
         finally:
+            self.finalizing = True
             if self._owns_output:
                 try:
                     summary = await self.stop()

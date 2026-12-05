@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "blisolver",
   "version": "0.1.0",
-  "description": "Ingest bilibili.com and YouTube videos into consumable bundles: a provenance-tagged transcript with its delivered language recorded, frame/vision notes, burned-in-subtitle OCR, and bilibili danmaku/interaction tracks.",
+  "description": "Ingest bilibili.com and YouTube video into provenance-tagged Atlas bundles, capture and replay Bilibili live room interactions, or produce song clips and draft live lyrics.",
   "author": {
     "name": "alttina"
   },
@@ -17,6 +17,8 @@
     "whisper",
     "ocr",
     "danmaku",
+    "live-capture",
+    "songcut",
     "ingestion",
     "mcp"
   ]

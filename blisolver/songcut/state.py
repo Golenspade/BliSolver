@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
-from contextlib import contextmanager
 from pathlib import Path
+
+from ..state import atomic_json, read_json
+from ..state import file_lock as _file_lock
+
+__all__ = ("atomic_json", "file_lock", "identity", "read_json", "redact", "sha256", "valid_artifacts")
 
 _PRIVATE = re.compile(
     r"authorization|api.?key|secret|password|signature|policy|access.?key|"
@@ -26,27 +28,6 @@ def identity(value) -> str:
                                     allow_nan=False).encode()).hexdigest()
 
 
-def read_json(path: Path, default=None):
-    if not path.exists():
-        return default
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def atomic_json(path: Path, value) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, name = tempfile.mkstemp(prefix=".songcut-", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(value, handle, ensure_ascii=False, indent=2, allow_nan=False)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(name, path)
-    finally:
-        if os.path.exists(name):
-            os.unlink(name)
-
-
 def redact(value):
     if isinstance(value, dict):
         return {k: "[redacted]" if _PRIVATE.search(k) else redact(v)
@@ -61,35 +42,8 @@ def redact(value):
     return value
 
 
-@contextmanager
 def file_lock(path: Path):
-    """Kernel lock releases on crash; no stale PID files or unsafe stale-lock deletion."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        if os.name == "nt":
-            import msvcrt
-            handle.write(b"\0")
-            handle.flush()
-            handle.seek(0)
-            try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError as exc:
-                raise RuntimeError("songcut output is already in use") from exc
-            try:
-                yield
-            finally:
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-            try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError as exc:
-                raise RuntimeError("songcut output is already in use") from exc
-            try:
-                yield
-            finally:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    return _file_lock(path, busy_message="songcut output is already in use")
 
 
 def valid_artifacts(receipt: dict | None) -> bool:

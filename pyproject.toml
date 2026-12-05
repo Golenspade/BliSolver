@@ -51,6 +51,11 @@ blisolver = "blisolver.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["blisolver"]
 
+[tool.hatch.build.targets.sdist]
+# Package the canonical Skill. The checkout alias can otherwise shadow it during traversal.
+exclude = ["/.agents/"]
+skip-excluded-dirs = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-m 'not live'"

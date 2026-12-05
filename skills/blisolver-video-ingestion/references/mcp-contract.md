@@ -95,7 +95,16 @@ MRTR/`input_required` flows. It also does not enable or declare the Tasks extens
 
 ## Tools
 
-Five tools. One is synchronous and cheap; the rest are a start-then-poll pair set.
+The shared stdio server exposes video ingestion, songcut, and live capture. See the [live capture
+guide](live.md) for its full workflow.
+
+| Live tool | Operation |
+|---|---|
+| `probe_live_room(room)` | Check room metadata and live state without connecting to the event feed |
+| `start_live_capture(room, wait?, duration_s?, wait_timeout_s?, output?)` | Start a worker and return a persistent job ID |
+| `get_live_capture(job_id)` | Read phase, terminal status, and available summary/artifact paths |
+| `get_live_events(job_id, cursor?, limit?)` | Page the ordered journal during or after capture |
+| `stop_live_capture(job_id)` | Request graceful stop and preserve accepted events |
 
 ### `probe_video(url) -> ProbeResult`
 
@@ -176,7 +185,8 @@ and inherited environment variables cannot direct the child into another store.
 ## Admission limits and trust boundary
 
 Each running server instance uses thread-safe, rolling 60-second budgets: **20 probes**, **4 job
-starts**, and **120 polls shared across the three get tools**. Exhaustion returns a tool execution
+starts**, and **120 job reads**, shared across the applicable tools. Live stop requests do not use
+the poll budget. Exhaustion returns a tool execution
 error with a retry delay before any provider call or subprocess launch. Budgets span client
 connections but reset when the server is recreated; these are local admission controls, not a
 cross-process queue or a cap on concurrently running ingest jobs.

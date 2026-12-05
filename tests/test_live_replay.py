@@ -92,6 +92,33 @@ def test_lifecycle_unknown_then_end_or_error(tmp_path, failure):
     asyncio.run(replay())
 
 
+def test_capture_deadline_bounds_an_in_flight_room_poll(tmp_path):
+    async def replay():
+        polling = asyncio.Event()
+
+        monitor = AsyncMock()
+
+        async def check_status():
+            if monitor.check_status.await_count == 1:
+                return {"is_live": True}
+            polling.set()
+            await asyncio.sleep(30)
+
+        monitor.check_status.side_effect = check_status
+        collector = AsyncMock(failure=None, overflow_count=0)
+        session = LiveSession(1, tmp_path, wait_for_live=False, max_duration_s=0.1)
+        session.poll_interval_s = 0.01
+        with patch("blisolver.live.session.LiveMonitor", return_value=monitor), patch(
+            "blisolver.live.session.LiveCollector", return_value=collector
+        ):
+            async with asyncio.timeout(2):
+                summary = await session.run()
+        assert polling.is_set() and summary.capture_complete
+        collector.stop.assert_awaited_once()
+
+    asyncio.run(replay())
+
+
 def test_transport_failure_is_unknown():
     async def replay():
         from unittest.mock import MagicMock

@@ -32,6 +32,11 @@ EXPECTED_TOOL_ORDER = [
     "get_visual_context",
     "make_songcut",
     "get_songcut",
+    "probe_live_room",
+    "start_live_capture",
+    "get_live_capture",
+    "get_live_events",
+    "stop_live_capture",
 ]
 
 
@@ -222,6 +227,7 @@ def test_invalid_mode_and_start_rate_limit_do_not_launch_work(tmp_path: Path, mo
             for _ in range(4):
                 result = await client.call_tool("extract_transcript", {"url": "unused"})
                 assert result.is_error is False
+                assert result.structured_content["job_id"] == "a" * 32
         # A new protocol connection cannot reset the server's budget.
         async with Client(server) as client:
             limited = await client.call_tool("extract_transcript", {"url": "unused"})

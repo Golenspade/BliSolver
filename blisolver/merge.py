@@ -148,7 +148,7 @@ def build_bundle(
         fetched_at=iso_now(), transcript=transcript, frames=frames, danmaku=danmaku,
         interactions=interactions, ocr=ocr,
         meta=Meta(
-            cookies_used=bool(settings.sessdata or settings.cookies_browser),
+            cookies_used=bool(settings.sessdata or settings.browser_cookies_enabled),
             referer_used=(canonical.platform == "bilibili.com"),
             vision_model=vision_model, tool_version=settings.tool_version,
         ),

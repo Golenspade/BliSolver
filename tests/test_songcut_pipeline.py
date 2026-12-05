@@ -44,6 +44,7 @@ def test_per_clip_failure_does_not_abort_sibling(songcut_wav, tmp_path):
     result = run(manifest, tmp_path / "run", settings(tmp_path))
     assert result["status"] == "partial"
     assert [r["status"] for r in result["clips"]] == ["failed", "complete"]
+    assert "decoded audio end" in result["clips"][0]["error"]
 
 
 class FullTransport:
