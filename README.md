@@ -2,7 +2,7 @@
   <img src="assets/blisolver-banner.png" alt="BliSolver Banner" width="100%">
   <br>
   <p>
-    <a href="README.md">English</a> | <a href="README_zh.md">简体中文</a>
+    <a href="README.md">English</a> | <a href="README_zh.md">简体中文</a> | <a href="README_zh-TW.md">繁體中文</a> | <a href="README_ja.md">日本語</a>
   </p>
 </div>
 
@@ -11,8 +11,8 @@
 ## Agents: start here
 
 **Before operating on a video, read [blisolver-video-ingestion / SKILL.md](skills/blisolver-video-ingestion/SKILL.md).**
-It routes runtime checks, probing, transcription and output verification. Load only the reference
-needed for the current stage, not the whole documentation tree. For source edits also follow
+It covers runtime checks, video ingestion, live capture, song-cut production, and output
+verification. Read the reference for your current workflow. For source edits also follow
 [AGENTS.md](AGENTS.md).
 
 - **Fresh clone:** read that Skill directly. Project-skill clients can also discover
@@ -27,23 +27,27 @@ needed for the current stage, not the whole documentation tree. For source edits
 See [agent discovery](skills/blisolver-video-ingestion/references/agent-discovery.md) for directory
 layout, host support and discovery troubleshooting.
 
-**BliSolver** is a robust video ingestion tool for **bilibili.com** and **YouTube** (inspired by the BliSolver pipeline). It produces a timeline-aligned, self-contained **bundle** from a given video URL:
+**BliSolver** turns **bilibili.com** and **YouTube** videos into timeline-aligned Atlas bundles:
 
-- 📝 **Original-language transcript** (Reuses trustworthy platform captions, or falls back to whisper.cpp)
-- 🖼️ **Per-frame visual notes** (OCR + figure/slide captions via a local vision model)
+- 📝 **Transcript with provenance** (reuses platform captions that pass quality checks, or falls back to whisper.cpp)
+- 🖼️ **Optional visual notes and OCR** (frame descriptions from a local vision model and a separate burned-in subtitle track)
 - 🎵 **Song-cut production / 制作歌切** — audio cutting, recording deduplication, mastering/QC, optional cloud ASR and draft live lyrics.
 - **Bilibili live capture / 直播采集** — probe a room, capture and replay interaction events, and export a session summary. The CLI and the same Agent Plugin both expose live capture. See the [Live capture guide](skills/blisolver-video-ingestion/references/live.md).
 
-It starts at a URL and ends at `out/<sanitized_title> [<id>-p<part>]/` containing `bundle.md`, `bundle.json`, and `frames/`. It does **not** summarize or extract entities — that lives downstream in Atlas.
+Video ingestion writes `bundle.md`, `bundle.json`, and optional `frames/` under
+`out/<sanitized_title> [<id>-p<part>]/` by default. Summarization and entity extraction happen
+downstream in Atlas.
 
 See [SPEC.md](SPEC.md) for the design and [PROTOCOL.md](PROTOCOL.md) for the Atlas-facing contract.
 
-## 制作歌切 · Song-cut production
+## Song-cut production
 
 `songcut` accepts local audio/video, a supported video URL or BV ID, or a JSON batch manifest.
 It downloads selected parts, applies explicit time ranges, checks for matching recordings, and
-exports 48 kHz stereo AAC with loudness/true-peak QC. The default mastering policy preserves
-dynamics with constant gain; `dynamic` explicitly enables two-pass loudness compression.
+exports 48 kHz stereo AAC with loudness and true-peak QC. Processing uses 24-bit PCM and preserves
+the source file. The default mastering policy preserves dynamics with constant gain.
+`--normalization dynamic` enables two-pass dynamic normalization. QC records when the peak
+constraint prevents reaching the loudness target.
 
 Install the optional dependencies, then make a local clip:
 
@@ -63,29 +67,48 @@ environment, plus private S3-compatible storage as described in the
 
 The cloud chain includes **Filetrans full-file ASR → Flash short-window checks → Omni vocal
 presence candidates → word-indexed lyric curation → independent spoken-chat review**.
-`--title "Song title" --lookup-lyrics` optionally searches LRCLIB; `--reference-lyrics lyrics.txt`
-uses a local reference. Reference timing is never copied into the performance. Local whisper.cpp
-is available with `--backend whisper`; `none` (default) produces audio/QC without model calls.
+`--title "Song title" --lookup-lyrics` optionally searches LRCLIB, and
+`--reference-lyrics lyrics.txt` uses a local reference. Timing comes from the current performance.
+`--reference-audio /path/to/existing.m4a` can be repeated to compare recordings. Local whisper.cpp
+is available with `--backend whisper`. The default backend `none` produces audio and QC without
+model calls.
 
 Each clip returns paths to `audio.m4a`, `lyrics.lrc`, `lyrics.txt`, `lyrics.json`, word evidence,
 `provenance.json`, `dedup.json`, `qc.json`, and its independent songcut `bundle.json`. Audio hashes
-bind lyrics to the exact playback file. All generated lyrics and vocal assessments remain
-**draft**; a complete processing job is not human listening approval. Album/cover/site publication
-stays downstream. Time ranges must be supplied when cutting a full concert; song boundaries and
-performer identity are not inferred automatically.
+bind lyrics to the exact playback file. A confirmed recording match retains the audio and
+evidence and skips redundant ASR. Generated lyrics and vocal assessments remain **draft** until
+reviewed. Albums, covers, and publication stay downstream. Supply time ranges when cutting a
+full concert and establish performer identity from the source.
 
-Repeat the command with the same `--out` to resume. Paid submissions are persisted before polling;
-uncertain paid POSTs are not retried automatically. The budget uses configurable rate estimates,
-not a billing guarantee. Creating `STOP` inside the output root blocks new paid requests while
-already-submitted Filetrans tasks can still be collected. MCP exposes `make_songcut` / `get_songcut`.
+Repeat the command with the same `--out` to resume. Failed clips are reported individually. The
+pipeline records paid submissions before polling and leaves uncertain requests for
+reconciliation. The budget uses configurable rate estimates. Creating `STOP` inside the output
+root blocks new paid requests while already-submitted Filetrans tasks can still be collected.
+MCP exposes `make_songcut` / `get_songcut`.
 See the [guide](skills/blisolver-video-ingestion/references/songcut.md) for manifests, all flags,
 storage options, cost accounting and recovery.
 
+## Bilibili live capture
+
+`live` records events from an active room, including danmaku, gifts, Super Chat, and paid guard
+events. It writes an `events.jsonl` journal and a session summary in JSON and Markdown.
+
+```bash
+uv pip install --python .venv/bin/python -e ".[mcp,live]"
+.venv/bin/blisolver live 21452505 --probe --json
+.venv/bin/blisolver live 21452505 --duration 60 --json
+```
+
+Replace the example room ID with your target room. Use `--wait` to wait for it to go live.
+Agents can use `probe_live_room`, `start_live_capture`, `get_live_capture`, `get_live_events`,
+and `stop_live_capture` over MCP. The [live capture guide](skills/blisolver-video-ingestion/references/live.md)
+explains job status, event cursors, and authentication.
+
 ## 🌟 Why a Dedicated Tool?
 
-Source acquisition is the hard part, and it differs per platform:
-- **Bilibili** hard-walls general agents (`bilibili.com/video/…` returns HTTP 412; stream/subtitle URLs 403 without a `Referer`; most content needs a logged-in cookie) and doesn't surface its AI captions to yt-dlp.
-- **YouTube** is friendlier but still needs careful original-language caption handling. 
+Each video platform has different acquisition requirements:
+- **Bilibili** may require login for AI captions and a `Referer` for media or subtitle URLs.
+- **YouTube** requires careful original-language caption selection.
 
 BliSolver encapsulates each source behind a **provider** and turns the result into one clean bundle.
 
@@ -94,11 +117,14 @@ BliSolver encapsulates each source behind a **provider** and turns the result in
 - **Python 3.11+**
 - **ffmpeg** on PATH (used by yt-dlp and the frame stage).
 - **A JavaScript runtime** (**deno** recommended, or node) for **YouTube** — yt-dlp needs one to drive YouTube's real web player client. Auto-detected from PATH or standard install locations.
-- **NVIDIA GPU** or **Apple Silicon** (Metal) for fast whisper transcription.
+- **whisper.cpp** and a GGML model for local transcription. A supported NVIDIA or Apple Silicon
+  setup can accelerate transcription.
 - **LM Studio** with a VL model and its mmproj for the optional vision stage. Text-only runs use
   `--no-vision --no-frame-images` and do not need it.
 - **Auth (per source):**
-  - **bilibili:** A logged-in **Chrome** profile (default; override with `BLISOLVER_COOKIES_BROWSER`), or a `SESSDATA` fallback.
+  - **Bilibili:** The default uses a **Chrome** profile. Set `BLISOLVER_COOKIES_BROWSER` to select
+    another browser or to `none` for public videos in a headless environment. `SESSDATA` is an
+    alternative for authenticated access.
   - **YouTube:** None for public videos; optionally a browser profile to unlock age-gated/bot-checked content.
 
 ## 📦 Setup
@@ -150,11 +176,8 @@ BliSolver/
     └── blisolver-video-ingestion/   # SKILL.md, references/, scripts/
 ```
 
-**Installation is client-defined.** The Agent Plugins specification standardizes the directory
-shape and deliberately leaves distribution, installation, and enablement to each client, so there
-is no universal install command. Clone this repository, then point your client at the directory —
-see [Compatible Clients](https://agent-plugins.org/compatible-clients) for per-client setup
-(Cursor, GitHub Copilot, Hermes Agent, Kiro, VS Code at the time of writing).
+**Installation is client-defined.** Clone this repository and point your client at the directory.
+See [Compatible Clients](https://agent-plugins.org/compatible-clients) for setup in your client.
 
 Two things are worth knowing before you wire it up:
 
@@ -162,11 +185,9 @@ Two things are worth knowing before you wire it up:
   `./bin/blisolver-mcp`, which resolves `$BLISOLVER_PYTHON`, then `$PLUGIN_DATA/venv/bin/python`,
   then `<plugin-root>/.venv/bin/python`, then an installed `blisolver`. Run the Setup above first,
   or the server exits with the command to create one.
-- **Credentials are not in the manifest.** The specification treats configured `env` values as
-  visible package data, and `mcp.json` is committed, so `SESSDATA` and `LMSTUDIO_API_KEY` must come
-  from the environment or `.env`. A client that sanitizes the environment will start a server with
-  no explicit bilibili session. Captions requiring login may be unavailable; Whisper fallback
-  still needs a working local ASR runtime.
+- **Keep credentials in the runtime environment.** Configure `SESSDATA` and `LMSTUDIO_API_KEY`
+  through environment variables or a private `.env`. For public Bilibili videos in a headless
+  runtime, use anonymous acquisition and prepare local Whisper for captions that require login.
 
 `mcp.json` sets `BLISOLVER_DATA_DIR` to `${PLUGIN_DATA}`, so caches and bundles land in the
 client-managed data directory and survive a plugin update.
@@ -186,10 +207,10 @@ does not rely on an MCP session to remember a job. BliSolver does not currently 
 sampling, or MCP protocol logging; introduce MRTR/`input_required` flows; or enable/declare the
 Tasks extension.
 
-Tool-level failures (including unknown or expired jobs) carry `isError: true`; polling returns
-matching structured and text JSON payloads. Job handles expire after seven days without deleting
-the bundles. Thread-safe admission limits protect probes, job starts, and polling. See the
-[MCP contract and specification audit](skills/blisolver-video-ingestion/references/mcp-contract.md)
+Tool-level failures (including unknown or expired jobs) carry `isError: true`. Polling returns
+matching structured and text JSON payloads. Ingest job handles expire after seven days, while
+the bundles remain available. Thread-safe admission limits protect probes, job starts, and
+polling. See the [MCP contract](skills/blisolver-video-ingestion/references/mcp-contract.md)
 for exact limits, compatibility behavior, and offline wire-test coverage.
 
 ## 🚀 Usage
@@ -197,6 +218,8 @@ for exact limits, compatibility behavior, and offline wire-test coverage.
 ```bash
 blisolver ingest <url> [options]
 blisolver probe  <url>
+blisolver doctor [--json]
+blisolver mcp
 ```
 
 ### Options
@@ -206,13 +229,13 @@ blisolver probe  <url>
 | `--part N` | Process a specific part index (1-based) |
 | `--all-parts` | Process every available part (bilibili) |
 | `--force-whisper` | Skip caption reuse, always transcribe |
-| `--lang CODE` | Set the spoken language, not conversation/translation language; see the Skill CLI contract |
+| `--lang CODE` | Set the spoken language. See the [CLI contract](skills/blisolver-video-ingestion/references/cli-contract.md) for platform behavior |
 | `--robust` | Disable `condition_on_previous_text` (good for repetition-loop lectures) |
 | `--no-vision` | Skip frame captioning |
 | `--dedup-threshold N` | pHash hamming distance to collapse near-duplicate frames (default: 10) |
 | `--no-frame-images` | Omit PNGs from `out/` (caption text still recorded) |
 | `--ocr` / `--force-ocr` | Run optional hard-subtitle OCR |
-| `--danmaku` | Fetch bilibili danmaku track |
+| `--danmaku` | Fetch the Bilibili danmaku track with a configured model |
 | `--interactions` | Fetch bilibili command interactions (votes/grades) |
 
 ### 🔍 Probe
@@ -230,9 +253,9 @@ Outputs are written to: `out/<sanitized_title> [<id>-p<part>]/`
 
 - `bundle.md`: The main product Atlas ingests (provenance header + slide-chunked transcript/visual notes)
 - `bundle.json`: Precise backing record (contract in PROTOCOL.md)
-- `frames/`: Directory containing QA PNGs
+- `frames/`: Optional directory containing QA PNGs
 
 ### Transcript Source Strategy
 
-- **bilibili:** Prefers human/AI captions gated for quality; falls back to Whisper. Auto-caption reuse is labeled `auto-sub`.
+- **Bilibili:** Prefers human or platform-generated captions that pass quality checks, with Whisper as the fallback. Auto-caption reuse is labeled `auto-sub`. Check the delivered language and provenance when a translated track is selected.
 - **YouTube:** `human-sub > auto-sub > whisper`. Prefers human captions on the original-language key.

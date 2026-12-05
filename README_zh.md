@@ -1,8 +1,8 @@
 <div align="center">
-  <img src="assets/blisolver-banner.png" alt="BliSolver Banner" width="100%">
+  <img src="assets/blisolver-banner.png" alt="BliSolver 横幅" width="100%">
   <br>
   <p>
-    <a href="README.md">English</a> | <a href="README_zh.md">简体中文</a>
+    <a href="README.md">English</a> | <a href="README_zh.md">简体中文</a> | <a href="README_zh-TW.md">繁體中文</a> | <a href="README_ja.md">日本語</a>
   </p>
 </div>
 
@@ -11,92 +11,110 @@
 ## Agent 从这里开始
 
 **使用本仓库处理视频前，先读取 [blisolver-video-ingestion / SKILL.md](skills/blisolver-video-ingestion/SKILL.md)。**
-它给出运行时检查、探针、转录和产物验收的顺序；每一步只读取对应 reference，不要一次读完整个文档树。
-修改源码时同时遵守 [AGENTS.md](AGENTS.md)。
+它涵盖运行时检查、点播入库、直播采集、制作歌切和产物验收。按当前工作流程读取对应说明。
+修改源码时请遵循 [AGENTS.md](AGENTS.md)。
 
-- **刚 clone：** 直接读取上面的 Skill 即可开始；支持项目 Skill 的客户端还可发现
-  `.agents/skills/blisolver-video-ingestion`，它链接到同一份权威内容。
-- **安装插件：** 在支持 Agent Plugins 的客户端中安装/启用本仓库根目录。仅 clone 或连接 MCP
-  不等于安装 Skill；安装后检查客户端的技能目录，必要时刷新会话。
-- **仅连接 MCP：** 按服务 instructions 读取 `blisolver://guidance/SKILL.md`，再读取当前阶段的
-  resource；本地预检使用 `blisolver://runtime/doctor.json`。不要猜测工具名称或参数。
+- **刚克隆仓库**：直接读取上述 Skill。支持项目 Skill 的客户端也可以通过
+  `.agents/skills/blisolver-video-ingestion` 找到同一份内容。
+- **作为插件安装**：在支持 Agent Plugins 的客户端中安装或启用仓库根目录，确认 Skill 已出现在客户端的技能目录中。
+  必要时刷新会话。
+- **仅连接 MCP**：按服务说明读取 `blisolver://guidance/SKILL.md`，再读取当前步骤对应的资源。
+  离线预检使用 `blisolver://runtime/doctor.json`。以服务提供的工具和参数定义为准。
 
-客户端兼容性、目录层级与发现失败的处理见 [Agent 发现说明](skills/blisolver-video-ingestion/references/agent-discovery.md)。
+目录布局、客户端支持和发现失败的处理见 [Agent 发现说明](skills/blisolver-video-ingestion/references/agent-discovery.md)。
 
-**BliSolver** 是为 **bilibili.com** 和 **YouTube** 打造的强大视频摄取工具（受上游 Harvest 启发）。给定一个视频 URL，它能生成一个时间轴对齐、自包含的**数据包 (Bundle)**：
+**BliSolver** 将 **bilibili.com** 和 **YouTube** 视频整理为带时间轴的 Atlas 数据包：
 
-- 📝 **原声字幕** (复用平台高可信字幕，或降级使用 whisper.cpp 离线转录)
-- 🖼️ **逐帧视觉笔记** (通过本地视觉大模型实现 OCR + 图表/幻灯片描述)
-- 🎵 **制作歌切**：音频切段、同录音去重、响度与峰值质检，以及可选的云端转写和现场歌词制作。
+- 📝 **带来源记录的转录**。优先使用通过质量检查的平台字幕，必要时回退到 whisper.cpp。
+- 🖼️ **可选的画面说明和 OCR**。本地视觉模型生成抽帧说明，画面内的硬字幕保留独立轨道。
+- 🎵 **制作歌切**。按区间裁切音频、比对同一录音、处理响度和峰值，可选云端转写和现场歌词草稿。
+- **B 站直播采集**。探测直播间、采集和回放互动事件、导出场次汇总。CLI 和同一个 Agent Plugin 都可以调用。见 [直播采集指南](skills/blisolver-video-ingestion/references/live.md)。
 
-它的流程始于 URL，终于 `out/<安全的视频标题> [<id>-p<part>]/` 目录，其中包含 `bundle.md`、`bundle.json` 和 `frames/`。它**不会**在当前阶段做总结或实体提取 —— 这些工作交由下游的 Atlas 处理。
+点播入库默认将 `bundle.md`、`bundle.json` 和可选的 `frames/` 写入
+`out/<sanitized_title> [<id>-p<part>]/`。摘要和实体提取由下游 Atlas 处理。
 
-详细设计请参见 [SPEC.md](SPEC.md)，向 Atlas 交付的数据契约请参考 [PROTOCOL.md](PROTOCOL.md)。
+设计见 [SPEC.md](SPEC.md)，Atlas 的数据契约见 [PROTOCOL.md](PROTOCOL.md)。
 
 ## 制作歌切
 
-新增 `songcut` 管线，支持 **BV / 视频 URL、本地音视频、JSON 批次清单**。完整流程为：
+`songcut` 接收本地音视频、受支持的视频 URL 或 BV 号，也可以读取 JSON 批次清单。
+它获取所选分 P，按给定区间裁切，比对已有录音，输出 48 kHz 双声道 AAC 并检查响度和真峰值。
+处理过程使用 24 位 PCM，并保留源文件。默认使用恒定增益保留动态。
+`--normalization dynamic` 启用两遍动态响度归一化。受真峰值约束而未达到响度目标时，质检报告会记录。
 
-**获取源音频与来源证据 → 按范围切段 → 同录音指纹与稠密窗口去重 → 音频制作 → 成品响度/峰值复测 → 全文件转写 → 疑难短窗补查 → 演唱候选判断 → 参考歌词比对 → 现场歌词整理与口播复核 → 交付质检制品。**
+安装可选依赖，然后制作本地歌切：
 
 ```bash
 uv pip install --python .venv/bin/python -e ".[songcut,mcp]"
 .venv/bin/blisolver songcut /path/to/source.wav --start 12 --end 200 --out out/my-song --json
 ```
 
-默认输出 48 kHz 双声道 AAC；使用恒定增益保留动态，若峰值约束使响度达不到目标，质检报告会标明。
-需要动态压缩时显式使用 `--normalization dynamic`。原始文件保留，内部使用 24-bit PCM 制作。
-输入整场录播时，由时间范围或清单指定各首歌，不自动猜测歌名、演唱者或歌曲边界。
-
-云端部分接入 **DashScope Filetrans、Flash、Omni**，也支持本机 `whisper.cpp`。
-先在本地 `.env` 或秘密环境中配置 `DASHSCOPE_API_KEY`，并按
-[完整使用说明](skills/blisolver-video-ingestion/references/songcut.md) 配置私有 S3 兼容存储，再执行：
+需要**用云端模型制作现场歌词**时，在本地 `.env` 或私有环境变量中配置 `DASHSCOPE_API_KEY`，
+并按 [制作歌切指南](skills/blisolver-video-ingestion/references/songcut.md) 设置私有 S3 兼容存储。
+用 `--plan` 先检查计划，再执行：
 
 ```bash
-# 只看计划，不下载、不调用模型
 .venv/bin/blisolver songcut /path/to/source.wav --backend dashscope --budget-cny 2 --out out/my-song --plan
-# 运行全音频与云端歌词链
 .venv/bin/blisolver songcut /path/to/source.wav --backend dashscope --budget-cny 2 --out out/my-song --json
 ```
 
-- `--backend none`：默认只制作音频、去重和质检。
-- `--backend whisper`：本机转写，保留片段级时间证据。
-- `--backend dashscope`：全文件字词转写、独立短窗补查、演唱候选判断、歌词分句及口播复核。
-- `--reference-audio /path/to/existing.m4a`：与已有录音比较；可重复传入。
-- `--reference-lyrics lyrics.txt`：使用本地参考歌词；`--title "歌名" --lookup-lyrics` 可选调用 LRCLIB。
+云端流程为 **Filetrans 全文件转写 → Flash 短窗补查 → Omni 演唱候选判断 → 按字词索引整理歌词 → 独立口播复核**。
+可使用 `--title "Song title" --lookup-lyrics` 查询 LRCLIB，或用 `--reference-lyrics lyrics.txt` 提供本地参考。
+歌词时间来自本次演唱。可重复传入 `--reference-audio /path/to/existing.m4a` 来比对录音。
+`--backend whisper` 使用本地 whisper.cpp。默认的 `none` 只制作音频和质检产物。
 
-每曲生成 `audio.m4a`、`lyrics.lrc`、`lyrics.txt`、歌词候选、原始转写、字词证据、来源信息、去重证据和质检报告。
-歌词绑定最终音频 SHA-256，时间来自本次演唱的识别结果，不照搬标准歌词时间轴。同录音命中保留音频和证据，跳过重复 ASR，不继承另一版本歌词。
-生成歌词与演唱判断均保持 **draft / 待审**；处理完成不代表已逐曲听审。专辑、封面与站点发布继续由下游管理。
+每个片段返回 `audio.m4a`、`lyrics.lrc`、`lyrics.txt`、`lyrics.json`、字词证据、
+`provenance.json`、`dedup.json`、`qc.json` 和独立的歌切 `bundle.json` 等产物的路径。
+用音频哈希把歌词绑定到实际播放文件。确认同一录音后保留音频及证据，并跳过重复转写。
+生成的歌词和演唱判断都是**待审核草稿**。专辑、封面和发布交由下游处理。
+剪整场演出时，请提供每首歌的时间范围，并根据来源确认演唱者身份。
 
-使用相同 `--out` 重跑即可恢复；单曲失败不终止同批其它曲目。云端调用先预留预算、保存任务 ID，再轮询结果；
-收费提交结果不明时不自动重发。预算按可配置单价估算，并非供应商账单保证；在输出根目录放置 `STOP` 文件可阻止新的收费请求，已提交任务仍可收取结果。
-MCP 提供 `make_songcut` 和 `get_songcut`。批次清单、临时上传选项、完整参数与恢复规则见
+使用相同的 `--out` 重跑可以恢复任务，单曲失败会单独报告。
+云端付费提交记录会在轮询前保存，提交结果不明确时等待核对。
+预算按可配置单价估算。输出根目录的 `STOP` 文件可阻止新的付费请求，已有 Filetrans 任务仍可查询结果。
+MCP 提供 `make_songcut` 和 `get_songcut`。批次清单、参数、存储、计费和恢复规则见
 [制作歌切指南](skills/blisolver-video-ingestion/references/songcut.md)。
 
-## 🌟 为什么需要专属工具？
+## B 站直播采集
 
-数据源的获取是最困难的环节，且各平台差异巨大：
-- **Bilibili** 对普通爬虫有严格限制（直接访问 `bilibili.com/video/…` 会返回 HTTP 412；无 `Referer` 时流/字幕 URL 报 403；大部分内容需要登录 Cookie），且不会向 yt-dlp 暴露其 AI 字幕。
-- **YouTube** 相对友好，但仍需谨慎处理原声字幕的选择。
+`live` 记录直播间的互动事件，包括弹幕、礼物、醒目留言（SC）和上舰事件。产物包括
+`events.jsonl` 事件日志和 JSON、Markdown 格式的场次汇总。
 
-BliSolver 将每个数据源封装在一个 **Provider (提供程序)** 背后，最终转化为结构统一、干净利落的数据包。
+```bash
+uv pip install --python .venv/bin/python -e ".[mcp,live]"
+.venv/bin/blisolver live 21452505 --probe --json
+.venv/bin/blisolver live 21452505 --duration 60 --json
+```
+
+把示例房间号替换为目标房间号。使用 `--wait` 可以等待开播。
+Agent 可通过 MCP 调用 `probe_live_room`、`start_live_capture`、`get_live_capture`、
+`get_live_events` 和 `stop_live_capture`。
+任务状态、事件游标和登录设置见 [直播采集指南](skills/blisolver-video-ingestion/references/live.md)。
+
+## 🌟 为什么需要专用工具？
+
+各平台的获取条件不同：
+
+- **Bilibili** 的 AI 字幕可能需要登录，媒体或字幕 URL 可能需要 `Referer`。
+- **YouTube** 需要准确选择与原声语言对应的字幕。
+
+BliSolver 用各平台的 Provider 处理这些差异，输出结构统一的数据包。
 
 ## 🛠️ 环境要求
 
-- **Python 3.11+**
-- **ffmpeg** 需要在环境变量 PATH 中（被 yt-dlp 和帧提取阶段依赖）。
-- **JavaScript 运行时** (推荐 **deno**，或 node) 用于 **YouTube** — yt-dlp 需要它来驱动 YouTube 真实的 Web 播放器客户端。可从 PATH 自动检测，或检查标准安装位置。
-- **NVIDIA GPU** 或 **Apple Silicon** (Metal) 用于加速 Whisper 转录。
-- **LM Studio** 仅视觉标注阶段需要，并加载视觉模型 (VL) 及其 mmproj；纯文本使用 `--no-vision --no-frame-images`。
-- **授权 (分数据源):**
-  - **Bilibili:** 一个已登录的 **Chrome** 浏览器配置（默认；可用 `BLISOLVER_COOKIES_BROWSER` 覆盖），或使用 `SESSDATA` 作为备用方案。
-  - **YouTube:** 公开视频无需授权；对于年龄限制或机器人检测视频，可选配置浏览器配置文件。
+- **Python 3.11+**。
+- **ffmpeg** 需在 PATH 中，用于 yt-dlp 和抽帧。
+- **JavaScript 运行时**用于 **YouTube**。推荐 **deno**，也支持 node。工具会从 PATH 或常见安装位置检测。
+- **whisper.cpp** 和 GGML 模型用于本地转写。受支持的 NVIDIA 或 Apple Silicon 环境可以加速。
+- **LM Studio**、视觉模型及其 mmproj 用于可选的视觉说明。纯文本任务可使用 `--no-vision --no-frame-images`。
+- **平台登录**
+  - **Bilibili** 默认使用 **Chrome** 浏览器配置。用 `BLISOLVER_COOKIES_BROWSER` 选择其他浏览器，
+    或设为 `none`，在无浏览器环境中匿名获取公开视频。也可使用 `SESSDATA` 登录。
+  - **YouTube** 公开视频默认匿名访问。遇到年龄限制或机器人验证时，可选择使用浏览器配置。
 
 ## 📦 安装与配置
 
-两条路径都可用。注意 `uv venv` **不会**把 `pip` 装进环境，所以走 uv 时要用 `uv pip`，而不是
-`<venv>/bin/pip`。
+使用 uv 或 Python 标准库均可。通过 `uv venv` 创建环境后，用 `uv pip` 安装依赖。
 
 ```bash
 git clone https://github.com/Golenspade/BliSolver.git && cd BliSolver
@@ -105,91 +123,111 @@ git clone https://github.com/Golenspade/BliSolver.git && cd BliSolver
 uv venv .venv
 uv pip install --python .venv/bin/python -e ".[mcp,frames,vision]"
 
-# 或使用标准库 venv
+# 或使用标准库
 python3 -m venv .venv
 .venv/bin/pip install -e ".[mcp,frames,vision]"
 
 test -f .env || cp .env.example .env
-.venv/bin/blisolver doctor          # 在为媒体处理花钱之前先看清哪些能力就绪
+.venv/bin/blisolver doctor
 ```
 
-**没有 `transcribe` extra。** 本地 ASR 走的是 whisper.cpp——外部的 `whisper-cli` 可执行文件加一份
-GGML 权重文件，两者都不是 Python 包。`doctor` 会分别检查二进制和权重，缺权重时会直接给出下载命令。
+如果 Agent Plugin 需要同时支持点播、直播和歌切，请在选定的环境中安装
+`.[mcp,frames,vision,songcut,live]`。
 
-> **注意：** 在 `.env` 中配置 LM Studio 接口地址/模型，以及各数据源的授权变量。请勿提交您的 `.env` 文件。
+本地转写依赖外部可执行文件 `whisper-cli` 和 GGML 模型。安装 Python 依赖以外，还需要准备这两项。
+`doctor` 会分别检查它们，并在模型缺失时给出下载命令。强制转写在解析 URL 或创建任务前检查依赖；
+无缓存的自动回退会在下载音频前检查。详见 [运行维护手册](skills/blisolver-video-ingestion/references/operational-runbook.md)。
+
+> 请在私有 `.env` 中配置 LM Studio 接口、模型和各平台的凭据，并将这个文件保留在本机。
 
 ## 🔌 作为 Agent Plugin 使用
 
-**这个仓库本身就是一个 [Agent Plugin](https://agent-plugins.org)** —— `plugin.json` 位于根目录、与应用
-并存，兼容的客户端可以直接加载其中的 skill 和 MCP 服务：
+这个仓库本身就是一个 [Agent Plugin](https://agent-plugins.org)。
+兼容客户端可从根目录加载 Skill 和 MCP 服务：
 
 ```text
 BliSolver/
-├── AGENTS.md        # repository agent entry
+├── AGENTS.md        # 仓库 Agent 入口
 ├── .agents/skills/blisolver-video-ingestion -> ../../skills/blisolver-video-ingestion
 ├── plugin.json      # Agent Plugins 1.0.0 清单
 ├── mcp.json         # 一个 stdio MCP 服务
 ├── bin/blisolver-mcp
-├── blisolver/       # 应用本体
+├── blisolver/       # 应用源码
 └── skills/
     └── blisolver-video-ingestion/   # SKILL.md、references/、scripts/
 ```
 
-**安装方式由客户端定义。** Agent Plugins 规范只标准化目录形状，**刻意**把分发、安装、启用留给各客户端，
-所以不存在通用安装命令。clone 本仓库，然后把这个目录交给你的客户端 —— 各客户端的具体配置见
-[Compatible Clients](https://agent-plugins.org/compatible-clients)（撰写时为 Cursor、GitHub
-Copilot、Hermes Agent、Kiro、VS Code）。
+**安装方式由客户端决定。** 克隆仓库后，将仓库目录交给客户端。详见
+[兼容客户端](https://agent-plugins.org/compatible-clients)。
 
-接线前有两件事值得先知道：
+- **使用安装了依赖的解释器。** `mcp.json` 启动 `./bin/blisolver-mcp`，按
+  `$BLISOLVER_PYTHON`、`$PLUGIN_DATA/venv/bin/python`、`<plugin-root>/.venv/bin/python`、已安装的
+  `blisolver` 的顺序查找运行环境。请先完成安装。
+- **凭据由运行环境提供。** 通过环境变量或私有 `.env` 配置 `SESSDATA` 和 `LMSTUDIO_API_KEY`。
+  无浏览器的运行环境可匿名处理 B 站公开视频，并为无法获取的登录字幕准备本地 Whisper。
 
-- **MCP 服务需要一个装了依赖的解释器。** `mcp.json` 执行 `./bin/blisolver-mcp`，它按
-  `$BLISOLVER_PYTHON` → `$PLUGIN_DATA/venv/bin/python` → `<plugin-root>/.venv/bin/python` →
-  PATH 上已安装的 `blisolver` 依次解析。先完成上面的安装步骤，否则服务会退出并打印建环境的命令。
-- **凭据不放在清单里。** 规范把配置中的 `env` 值视为可见的包数据，而 `mcp.json` 是要提交的，所以
-  `SESSDATA` 和 `LMSTUDIO_API_KEY` 必须来自环境变量或 `.env`。如果客户端清洗了环境变量，服务启动后
-  可能无法取得需要登录的字幕；字幕不可用时会退回 Whisper，是否成功仍取决于本地 ASR。
+`mcp.json` 将 `BLISOLVER_DATA_DIR` 设为 `${PLUGIN_DATA}`，缓存和产物会保存在客户端管理的数据目录中，
+插件更新后仍可使用。
 
-`mcp.json` 把 `BLISOLVER_DATA_DIR` 设为 `${PLUGIN_DATA}`，因此缓存和产物落在客户端管理的数据目录里，
-插件更新后仍然保留。
+### MCP 协议兼容性
+
+stdio 服务使用官方 Python SDK 2.x 的 `MCPServer`。现代客户端通过 MCP `2026-07-28` 使用自描述请求和
+`server/discover`，旧客户端可通过 `initialize` 协商 MCP `2025-11-25`。HTTP 专用的 `stateless_http`
+设置仅适用于 HTTP 传输。
+
+`extract_transcript` 等启动工具返回明确的 `job_id`。轮询时需要传回该 ID，
+任务记录和产物会保存在 `${PLUGIN_DATA}` 中，可跨 MCP 服务重启查询。
+当前任务由应用管理，使用工具层的任务句柄。
+
+工具级失败（包括未知或过期任务）返回 `isError: true`。轮询返回内容一致的结构化数据和 JSON 文本。
+入库任务句柄七天后过期，数据包仍可使用。探测、启动任务和轮询均有限流。
+兼容行为、调用限制和离线测试见 [MCP 契约](skills/blisolver-video-ingestion/references/mcp-contract.md)。
 
 ## 🚀 使用方法
 
 ```bash
-blisolver ingest <url> [选项]
+blisolver ingest <url> [options]
 blisolver probe  <url>
 blisolver doctor [--json]
 blisolver mcp
 ```
 
-### 常用选项
+### 入库选项
 
-| 标志参数 | 描述 |
-|------|-------------|
-| `--part N` | 处理指定的分 P (从 1 开始) |
-| `--all-parts` | 处理所有可用的分 P (Bilibili) |
-| `--force-whisper` | 跳过复用字幕，强制使用本地模型转录 |
-| `--lang CODE` | 指定音频实际语言；不是对话语言或翻译目标，详见 Skill 的 CLI 契约 |
-| `--robust` | 禁用 `condition_on_previous_text` (适合重复性幻灯片课程) |
-| `--no-vision` | 跳过画面帧视觉标注 |
-| `--dedup-threshold N` | 用于去重的 pHash 汉明距离阈值 (默认值: 10) |
-| `--no-frame-images` | 不在 `out/` 输出 PNG 图片文件 (依然保留图片描述文本) |
-| `--ocr` / `--force-ocr` | 执行硬字幕 (内嵌字幕) 的 OCR 提取 |
-| `--danmaku` | 抓取 Bilibili 弹幕轨道 |
-| `--interactions` | 抓取 Bilibili 互动投票和评分 |
+| 参数 | 作用 |
+|---|---|
+| `--part N` | 处理指定分 P，从 1 开始 |
+| `--all-parts` | 处理 B 站视频的所有可用分 P |
+| `--force-whisper` | 直接使用本地 ASR 转写 |
+| `--lang CODE` | 指定原声语言。各平台的行为见 [CLI 契约](skills/blisolver-video-ingestion/references/cli-contract.md) |
+| `--robust` | 关闭 `condition_on_previous_text`，可用于出现重复转写的片段 |
+| `--no-vision` | 跳过画面抽帧和视觉说明 |
+| `--dedup-threshold N` | 去除相似画面的 pHash 汉明距离阈值，默认 10 |
+| `--no-frame-images` | 省略输出的 PNG，保留画面说明 |
+| `--ocr` / `--force-ocr` | 提取画面内的硬字幕，保留独立时间轴 |
+| `--danmaku` | 使用已配置的模型获取 B 站弹幕轨道 |
+| `--interactions` | 获取 B 站互动投票和评分 |
 
-### 🔍 探针 (Probe)
+### 🔍 点播探测
 
-`probe` 仅接收 URL 并打印一行的 JSON 格式 `ProbeResult` (包含标题、UP主、时长、分P、`original_language` 原声语言及 `available_subtitles` 所有可选字幕轨)。该功能使上层 Agent 能在 `ingest` 摄取前准确预估工作量。
+`probe` 接收视频 URL 或完整的 BV 号，向 stdout 输出一行 JSON `ProbeResult`。
+结果包含标题、UP 主、时长、分 P、`original_language` 和 `available_subtitles`，可在入库前估算工作量。
+
+一并检查 `status`、`subtitle_status` 和 `warnings`。字幕访问失败时，`partial` 结果仍保留元数据，
+字幕可用性需进一步核实。遇到 HTTP 403、412 或 429 时，请暂停请求并先检查访问条件。
+
+可用 [10 条知识视频与 Vlog 候选](docs/testing/video-bucket-20260905.md) 分阶段验证。
 
 ## 📖 输出格式
 
-产物将被写入：`out/<安全的视频标题> [<id>-p<part>]/`
+点播产物默认位于 `out/<sanitized_title> [<id>-p<part>]/`：
 
-- `bundle.md`: 交付给 Atlas 的核心产物 (包含来源元数据 + 与时间轴对应的字幕/视觉笔记)
-- `bundle.json`: 精准的后台 JSON 记录 (契约详见 PROTOCOL.md)
-- `frames/`: 包含视觉抽帧 PNG 图片的目录
+- `bundle.md`：Atlas 使用的来源信息、转录和画面说明。
+- `bundle.json`：结构化记录，遵循 [PROTOCOL.md](PROTOCOL.md)。
+- `frames/`：可选的画面 PNG，用于复核。
 
-### 字幕提取策略
+### 字幕策略
 
-- **Bilibili:** 优先选择人工或 AI 字幕并经过质量门限过滤；如无有效字幕则降级使用 Whisper。复用的自动字幕将标注为 `auto-sub`。
-- **YouTube:** 遵循优先级 `human-sub > auto-sub > whisper`。优先获取对应原声语言的人工字幕。
+- **Bilibili** 优先使用通过质量检查的人工或平台字幕，必要时回退到 Whisper。复用的平台自动字幕标记为
+  `auto-sub`。选中翻译轨时，请查看交付语言和来源记录。
+- **YouTube** 的获取顺序为 `human-sub > auto-sub > whisper`，优先选择匹配原声语言的人工字幕。
