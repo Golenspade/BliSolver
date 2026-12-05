@@ -14,26 +14,19 @@ def _settings():
 def test_dedup_threshold_overrides_phash_setting():
     args = parse_args(["ingest", "https://b/video/BV1", "--dedup-threshold", "16"])
     s = _settings()
-    warnings = apply_overrides(s, args)
+    apply_overrides(s, args)
     assert s.phash_dedup_threshold == 16
-    assert warnings == []
 
 
-def test_scene_threshold_is_deprecated_noop_with_warning():
-    args = parse_args(["ingest", "https://b/video/BV1", "--scene-threshold", "27"])
-    s = _settings()
-    before = s.phash_dedup_threshold
-    warnings = apply_overrides(s, args)
-    # retired: it must NOT change any live lever, and it must warn.
-    assert s.phash_dedup_threshold == before
-    assert any("scene-threshold" in w for w in warnings)
+def test_retired_scene_threshold_is_rejected():
+    with pytest.raises(SystemExit):
+        parse_args(["ingest", "https://b/video/BV1", "--scene-threshold", "27"])
 
 
-def test_no_overrides_leaves_defaults_and_is_silent():
+def test_no_overrides_leaves_defaults():
     args = parse_args(["ingest", "https://b/video/BV1"])
     s = _settings()
-    warnings = apply_overrides(s, args)
-    assert warnings == []
+    apply_overrides(s, args)
     assert s.phash_dedup_threshold == Settings().phash_dedup_threshold
 
 
@@ -59,8 +52,6 @@ def test_ingest_subcommand_parses_url_and_all_flags():
             "--no-vision",
             "--dedup-threshold",
             "12",
-            "--scene-threshold",
-            "5",
             "--out",
             "outdir",
             "--no-frame-images",
@@ -74,7 +65,6 @@ def test_ingest_subcommand_parses_url_and_all_flags():
     assert args.robust is True
     assert args.no_vision is True
     assert args.dedup_threshold == 12
-    assert args.scene_threshold == 5
     assert args.out == "outdir"
     assert args.no_frame_images is True
 

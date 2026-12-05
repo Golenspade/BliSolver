@@ -25,8 +25,6 @@ from .schema import Segment
 # so the field is NOT a reliable source signal — the key name is. `ai-*` is ALWAYS auto-sub.
 _HUMAN_ZH_KEYS = ("zh-Hans", "zh-CN", "zh")   # human-authored original-language zh
 _AUTO_ZH_KEYS = ("ai-zh",)                     # ASR-transcribed zh (bilibili ai-zh)
-# Kept for back-compat with anything that imported the combined tuple; new code uses the split.
-_ZH_KEYS = _HUMAN_ZH_KEYS + _AUTO_ZH_KEYS
 
 # Redaction markers seen in bilibili's server-side-censored AI Chinese tracks: `**` is the literal
 # substitution, `XX` and `和X` are the placeholder forms observed on real videos. A match rejects
@@ -111,7 +109,6 @@ class SubtitleResult:
     lang: str | None
     segments: list[Segment] = field(default_factory=list)
     reason: str = ""  # human-readable, flows into the D2 bundle.md header
-    last_cue_end: float | None = None
     # Tracks fetched and discarded before `lang` was accepted, as (track_key, why). Empty when the
     # first candidate was taken. Carries the cross-language fallback fact to the provider so it can
     # be recorded rather than lost.
@@ -294,6 +291,7 @@ _SRT_TIME = re.compile(
 
 
 def parse_srt(text: str) -> list[Segment]:
+    """Parse SRT and WebVTT cue blocks with millisecond timestamps."""
     out: list[Segment] = []
     blocks = re.split(r"\n\s*\n", text.strip())
     for block in blocks:
@@ -310,23 +308,7 @@ def parse_srt(text: str) -> list[Segment]:
     return out
 
 
-def parse_vtt(text: str) -> list[Segment]:
-    """WebVTT (YouTube timed-text). Blank-line-delimited cue blocks; a cue block has a timing
-    line (optional cue-id line above it). WEBVTT header and NOTE blocks lack a timing line and
-    are skipped. Text lines after the timing line are joined with spaces."""
-    out: list[Segment] = []
-    for block in re.split(r"\n\s*\n", text.strip()):
-        m = _SRT_TIME.search(block)
-        if not m:
-            continue
-        h1, m1, s1, ms1, h2, m2, s2, ms2 = map(int, m.groups())
-        start = h1 * 3600 + m1 * 60 + s1 + ms1 / 1000
-        end = h2 * 3600 + m2 * 60 + s2 + ms2 / 1000
-        lines = block.split("\n")
-        ti = next((i for i, ln in enumerate(lines) if "-->" in ln), 0)
-        body = " ".join(ln.strip() for ln in lines[ti + 1:] if ln.strip())
-        out.append(Segment(start=start, end=end, text=body))
-    return out
+parse_vtt = parse_srt
 
 
 def _segments_text(segments: list[Segment]) -> str:
@@ -361,9 +343,7 @@ def _segments_from_track(formats: list, settings: Settings) -> list[Segment]:
     return parse_bcc(raw) if ext == "json" else parse_srt(raw)
 
 
-def _acquire(
-    info: dict, canonical: Canonical, settings: Settings, _fetch, *, view=None
-) -> Acquisition | None:
+def _acquire(info: dict, settings: Settings, _fetch) -> Acquisition | None:
     """Walk the candidate tracks and return the first usable one, recording what was skipped.
 
     Rejections used to be printed and then discarded. Two consequences: the bundle carried no
@@ -392,13 +372,9 @@ def _acquire(
     return None
 
 
-def fetch_subtitle_segments(
-    info: dict, canonical: Canonical, settings: Settings, *, view=None
-) -> list[Segment] | None:
-    """Best original-zh segments for an already-extracted part (no media), via yt-dlp's track
-    list. Used to pull *part 1's* subtitle for the D4 tier-2 identity check. Returns None when no
-    usable zh track exists — i.e. nothing to compare against."""
-    acq = _acquire(info, canonical, settings, _segments_from_track, view=view)
+def fetch_subtitle_segments(info: dict, settings: Settings) -> list[Segment] | None:
+    """Fetch the first usable track for the part 1 subtitle comparison."""
+    acq = _acquire(info, settings, _segments_from_track)
     if acq is None:
         return None
     return acq.segments or None
@@ -410,14 +386,12 @@ def probe(
     settings: Settings,
     *,
     part1_segments: list[Segment] | None = None,
-    view=None,
     _fetch=_segments_from_track,
 ) -> SubtitleResult:
     """Probe + D4 two-tier assertion. Tier-1: duration sanity (all parts). Tier-2: for part>1,
     reject if the text is identical to part 1 (the #6357 signature) — caller supplies
-    `part1_segments`. single-part / part=1 can't hit #6357, so tier-2 is skipped there. `view` is
-    accepted for call-site compatibility (it no longer drives a player-API fallback fetch)."""
-    acq = _acquire(info, canonical, settings, _fetch, view=view)
+    `part1_segments`. Single-part and part 1 inputs skip tier-2."""
+    acq = _acquire(info, settings, _fetch)
     if acq is None:
         # Precise about which of the two situations occurred. The old wording said "no
         # original-language subtitle available" for both, which became misleading once the
@@ -453,7 +427,6 @@ def probe(
                     f"subtitle rejected: duration sanity {ratio:.2f} outside 0.70-1.10 "
                     f"(last cue {last_end:.0f}s vs {duration:.0f}s)"
                 ),
-                last_cue_end=last_end,
             )
 
     if canonical.part > 1 and part1_segments and is_part1_duplicate(segments, part1_segments):
@@ -463,7 +436,6 @@ def probe(
             None,
             segments=[],
             reason="subtitle rejected: failed part-match assertion (#6357, identical to part 1)",
-            last_cue_end=last_end,
         )
 
     # Provenance (schema 1.1): tag each CC cue with its source + confidence=1.0 (CC is a
@@ -478,6 +450,5 @@ def probe(
     if fallback_note:
         reason = f"{reason}; {fallback_note}"
     return SubtitleResult(
-        True, source, lang, segments=segments, reason=reason, last_cue_end=last_end,
-        rejected=acq.rejected,
+        True, source, lang, segments=segments, reason=reason, rejected=acq.rejected,
     )

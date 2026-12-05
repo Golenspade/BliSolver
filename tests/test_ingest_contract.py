@@ -256,7 +256,7 @@ def test_mcp_job_store_resolves_a_real_envelope_from_the_real_cli(stub_pipeline,
 
     from blisolver.mcp.server import JobRecord, job_status
 
-    settings, title = stub_pipeline
+    _, title = stub_pipeline
     _run(["ingest", "https://www.bilibili.com/video/BV1demo", "--no-vision", "--json"])
     envelope_text = capsys.readouterr().out
 
@@ -270,7 +270,7 @@ def test_mcp_job_store_resolves_a_real_envelope_from_the_real_cli(stub_pipeline,
         pid=None, started_at=time.time(),
         result_path=str(result_path), log_path=str(jobs / "job.log"),
     )
-    status = job_status(settings, rec)
+    status = job_status(rec)
     assert status.status == "done"
     assert status.bundle_path is not None
     assert Path(status.bundle_path).is_file()

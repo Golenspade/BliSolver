@@ -48,7 +48,6 @@ def _patch_run(monkeypatch, captures, stdout):
         captures["request"] = json.loads(input) if input else None
         return _ProcResult(stdout)
     monkeypatch.setattr("blisolver.ocr.subprocess.run", fake_run)
-    monkeypatch.setattr("blisolver.detect_hardsubs.subprocess.run", fake_run)
 
 
 # --- detect_hardsubs shim -----------------------------------------------------------

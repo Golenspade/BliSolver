@@ -165,7 +165,6 @@ class Settings:
 
     # frames (D3/D6) — defaults are guesses, tuned step 4
     sample_interval_s: float = 6.0  # periodic frame sampling cadence (slide-deck recordings)
-    scene_threshold: float = 27.0  # PySceneDetect ContentDetector default (secondary signal)
     # hamming collapse; calibrated step 4 (within-slide jitter <10, slide cut >=16)
     phash_dedup_threshold: int = 10
     chunk_window_s: float = 60.0  # D3 wall-clock chunk fallback; 60s = minute-aligned buckets

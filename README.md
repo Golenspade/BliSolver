@@ -244,9 +244,6 @@ blisolver mcp
 Read `status`, `subtitle_status`, and `warnings` too: `partial` with a subtitle access error retains
 metadata but does not establish that subtitles are absent. Pause on HTTP 403/412/429 before choosing ASR.
 
-The [10-video knowledge/Vlog candidate bucket](docs/testing/video-bucket-20260905.md) is available
-for staged testing; information density and transcription accuracy have not yet been measured.
-
 ## 📖 Output format
 
 Outputs are written to: `out/<sanitized_title> [<id>-p<part>]/`

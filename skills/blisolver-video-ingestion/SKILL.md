@@ -97,4 +97,4 @@ correct interpreter independently of the caller's working directory; setup failu
 OCR is a parallel burned-in timeline, never the authoritative transcript. Danmaku/interactions
 are audience signals. Keep optional tracks off unless needed. Never print secret values, pass
 cookies/API keys on command lines, or place credentials in package configuration. stdout is JSON
-or JSON-RPC; diagnostics go to stderr. Current source/tests outrank prose; dated `docs/` are history.
+or JSON-RPC; diagnostics go to stderr. Current source and tests take precedence over prose.

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import random
-import time
 from typing import Final
 
 _FORBIDDEN_KEYWORDS: Final[tuple[str, ...]] = (
@@ -53,7 +52,6 @@ class SafetyGuard:
         self.sessdata = sessdata
         self.min_interval = min_interval_s
         self.max_interval = max_interval_s
-        self._last_request_time: float = 0.0
 
     async def wait_jitter(self, min_s: float | None = None, max_s: float | None = None) -> float:
         """Introduce randomized delay between room polling cycles."""
@@ -61,7 +59,6 @@ class SafetyGuard:
         high = max_s if max_s is not None else self.max_interval
         target_interval = random.uniform(low, high)
         await asyncio.sleep(target_interval)
-        self._last_request_time = time.monotonic()
         return target_interval
 
     @staticmethod
@@ -86,12 +83,3 @@ class SafetyGuard:
         if self.sessdata:
             headers["Cookie"] = f"SESSDATA={self.sessdata};"
         return headers
-
-    @staticmethod
-    def mask_credential(cred: str | None) -> str:
-        """Mask cookies or tokens for safe diagnostic logging."""
-        if not cred:
-            return "<none>"
-        if len(cred) <= 8:
-            return "***"
-        return f"{cred[:4]}...{cred[-4:]}"

@@ -44,7 +44,6 @@ is what makes `ingest --json` parseable and what keeps the MCP stdio transport c
 | `--robust` | disable ASR context carry-over (whisper.cpp `--max-context 0`) to break repetition loops |
 | `--no-vision` | skip video download, frame sampling, and captioning |
 | `--dedup-threshold N` | perceptual-hash Hamming distance for collapsing near-duplicate frames |
-| `--scene-threshold F` | **deprecated and ignored**; warns and does nothing |
 | `--out PATH` | output root; defaults to the resolved data directory |
 | `--no-frame-images` | keep frame metadata in JSON, omit the PNGs, set each `Frame.path` to null |
 | `--lang CODE` | ASR language, and on YouTube the caption track language. Not an output language |

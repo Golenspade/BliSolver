@@ -62,6 +62,11 @@ summary. A partial result can lack one or both summaries. Socket reconnects are 
 upstream client. Delivery is not guaranteed exactly once, and there is no resume into an existing
 journal.
 
+One writer drains a bounded queue and flushes each event into the journal. Queue overflow counts
+dropped events and marks the capture incomplete. A crash can still lose recently flushed writes.
+Event readers use independent journal cursors. The capture keeps recorded events in memory for
+the final summary, so memory use grows with the number of events in a session.
+
 ## Local CLI
 
 With the Skill's `SCRIPTS` variable pointing to its scripts directory:

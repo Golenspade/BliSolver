@@ -59,9 +59,8 @@ Live-network tests are marked `live` and excluded by default.
 ## Documents, ranked
 
 Current source and tests outrank all prose. Then `PROTOCOL.md` (the Atlas-facing contract),
-`SPEC.md`, and the root `README.md` where they agree with the code. Then `CONTEXT.md`. Dated files
-under `docs/superpowers/{plans,specs}/` and `docs/phase-*.md` explain history and decisions; they are
-not runtime discovery sources.
+`SPEC.md`, and the root `README.md` where they agree with the code. Then `CONTEXT.md`.
+Git history contains historical plans and validation records.
 
 ## Known stale statements elsewhere in the repository
 

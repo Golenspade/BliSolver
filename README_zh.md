@@ -216,8 +216,6 @@ blisolver mcp
 一并检查 `status`、`subtitle_status` 和 `warnings`。字幕访问失败时，`partial` 结果仍保留元数据，
 字幕可用性需进一步核实。遇到 HTTP 403、412 或 429 时，请暂停请求并先检查访问条件。
 
-可用 [10 条知识视频与 Vlog 候选](docs/testing/video-bucket-20260905.md) 分阶段验证。
-
 ## 📖 输出格式
 
 点播产物默认位于 `out/<sanitized_title> [<id>-p<part>]/`：

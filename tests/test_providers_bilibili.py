@@ -90,7 +90,10 @@ def test_fetch_subtitle_accepts_when_gate_passes(monkeypatch):
     p = BilibiliProvider()
     segs = [Segment(start=0.0, end=1.0, text="你好")]
     monkeypatch.setattr(biliprov, "extract_info", lambda url, s: {"duration": 100})
-    monkeypatch.setattr(p, "_view", lambda c, s, **k: None)
+    def unexpected_view(*args, **kwargs):
+        raise AssertionError("subtitle acquisition does not need the view API")
+
+    monkeypatch.setattr(biliprov, "fetch_view", unexpected_view)
     monkeypatch.setattr(biliprov, "subtitle_probe",
         lambda info, c, s, **k: SubtitleResult(True, "auto-sub", "ai-zh", segments=segs, reason="ok"))
     monkeypatch.setattr(biliprov, "evaluate",
@@ -108,7 +111,6 @@ def test_fetch_subtitle_rejects_when_gate_fails_and_carries_gate(monkeypatch):
     p = BilibiliProvider()
     failed = QualityGate(passed=False, punct_density=0.0, dup_ratio=0.9, nonzh_ratio=0.0, cps=1.0)
     monkeypatch.setattr(biliprov, "extract_info", lambda url, s: {"duration": 100})
-    monkeypatch.setattr(p, "_view", lambda c, s, **k: None)
     monkeypatch.setattr(biliprov, "subtitle_probe",
         lambda info, c, s, **k: SubtitleResult(True, "auto-sub", "ai-zh",
             segments=[Segment(start=0.0, end=1.0, text="x")], reason="ok"))
@@ -149,7 +151,6 @@ def test_fetch_subtitle_rejected_when_probe_not_found_no_gate(monkeypatch):
 
     p = BilibiliProvider()
     monkeypatch.setattr(biliprov, "extract_info", lambda url, s: {"duration": 100})
-    monkeypatch.setattr(p, "_view", lambda c, s, **k: None)
     monkeypatch.setattr(biliprov, "subtitle_probe",
         lambda info, c, s, **k: SubtitleResult(False, None, None,
             reason="failed part-match assertion (#6357, identical to part 1)"))

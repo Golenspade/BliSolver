@@ -44,7 +44,7 @@ def _varint(buf: bytes, pos: int) -> tuple[int, int]:
         shift += 7
 
 
-def _fields(buf: bytes):
+def iter_fields(buf: bytes):
     """Yield `(field_number, wire_type, value)` for a protobuf message body. `value` is an int
     for wire type 0 (varint), raw `bytes` for wire type 2 (length-delimited) or wire types 1/5
     (fixed64/fixed32, unused by the fields we read but must still be skipped correctly)."""
@@ -73,7 +73,7 @@ def _parse_elem(buf: bytes) -> RawDanmaku | None:
     progress_ms = 0
     attr = 0
     mid_hash = ""
-    for field, wt, val in _fields(buf):
+    for field, wt, val in iter_fields(buf):
         if field == 2 and wt == 0:
             progress_ms = val
         elif field == 6 and wt == 2:
@@ -95,12 +95,12 @@ def _parse_elem(buf: bytes) -> RawDanmaku | None:
 def decode_seg(body: bytes) -> list[RawDanmaku]:
     """Parse one `seg.so` segment response (`DmSegMobileReply`): field 1 = repeated
     `DanmakuElem` (length-delimited). Elements without text are skipped. An empty body or a
-    non-protobuf JSON error body (e.g. `{"code":-352}`, which `_fields` can't walk as valid wire
+    non-protobuf JSON error body (e.g. `{"code":-352}`, which `iter_fields` can't walk as valid wire
     format) both yield an empty list rather than raising -- `fetch_danmaku` treats an empty
     result as "no more segments", the pagination-terminating signal."""
     out: list[RawDanmaku] = []
     try:
-        for field, wt, val in _fields(body):
+        for field, wt, val in iter_fields(body):
             if field == 1 and wt == 2:
                 elem = _parse_elem(val)
                 if elem is not None:

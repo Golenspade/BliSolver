@@ -117,17 +117,6 @@ def test_no_documented_flag_is_invented(prose):
     assert not invented, f"docs offer flags that do not exist: {invented}"
 
 
-def test_deprecated_flag_is_labelled_as_such(prose):
-    """`--scene-threshold` is accepted and ignored. Documenting it without that fact would send a
-    reader to tune a dial that does nothing."""
-    _, surface = _cli_surface()
-    assert "--scene-threshold" in surface["ingest"]
-    window = "\n".join(l for l in prose.splitlines() if "--scene-threshold" in l)
-    assert re.search(r"deprecat|ignored", window, re.IGNORECASE), (
-        "--scene-threshold must be documented as deprecated/ignored"
-    )
-
-
 # --- environment vocabulary ----------------------------------------------------------------
 
 
