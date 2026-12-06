@@ -21,7 +21,7 @@ FFmpeg, local Whisper weights, and OCR have their own setup steps listed in the
 | **Video to Atlas** | Enter the URL or ID and probe. Pick one part or all parts, set optional OCR, visual captions, language, or interactions under Advanced options, and build. When some parts fail, each successful bundle remains available in Files. |
 | **Bilibili live capture** | Enter a room ID or URL and probe. Set waiting and capture durations if needed, then start. Watch the recent event stream and use **X** to request a graceful stop. The journal retains the captured events. |
 | **Songcut** | Choose a single file or URL, or load a batch manifest. Enter start and end for a single clip. Validate the plan and run. The default single clip produces audio, with optional lyrics from local Whisper or DashScope. DashScope starts after you confirm the estimated spending limit. |
-| **Recent jobs** | Open any of the 100 most recent saved jobs in the configured cache. Use **F** to switch the workflow filter and **R** to refresh the list. |
+| **Recent jobs** | Open any of the 100 most recent saved jobs in the configured cache. Use **/** to search by title, status, or ID, **F** to switch the workflow filter, and **R** to refresh. |
 
 Use the arrow keys and Enter to choose or edit. In a workflow form, **F5** runs the probe or validates
 the songcut plan and **F6** starts the job. The same actions appear as selectable rows. **Esc** returns to

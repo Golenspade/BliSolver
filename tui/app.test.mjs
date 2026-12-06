@@ -173,6 +173,32 @@ test("recent jobs reopen from the persisted list and Doctor explains missing sta
   assert.equal(exited(), true)
 })
 
+test("human menu highlights an entire row and search filters the grouped task list", async () => {
+  const { app, wait } = harness({
+    job: operation => operation === "list" ? { jobs: [
+      { kind: "atlas", job_id: "atlas-demo", at: 1796512300, title: "Caption test", status: "done" },
+      { kind: "live", job_id: "live-demo", at: 1796512301, title: "Room 287", status: "capturing" },
+    ] } : { status: "complete" },
+  })
+  visible(app, /Workflows/)
+  visible(app, /Workspace/)
+  const atlas = app.find("Video to Atlas")
+  const live = app.find("Bilibili live capture")
+  assert.notEqual(app.cell(atlas.x, atlas.y).bg, app.cell(live.x, live.y).bg)
+  press(app, "down")
+  assert.equal(app.cell(live.x, live.y).bg, "#23344b")
+  press(app, "down", "down", "enter")
+  await wait()
+  visible(app, /Caption test/)
+  press(app, "/")
+  app.type("capturing")
+  visible(app, /Room 287/)
+  assert.doesNotMatch(app.screen().join("\n"), /Caption test/)
+  press(app, "enter", "escape")
+  visible(app, /Caption test/)
+  visible(app, /Room 287/)
+})
+
 test("handles missing runtime and input errors in the form without starting work", async () => {
   const { app, calls, wait } = harness({
     cli: () => { throw new Error("Set up .venv with uv.") },

@@ -1,20 +1,18 @@
-import { Input, Listbox, ScrollArea, defaultTheme, matchesShortcut, paint, text, truncate, wrap } from "tui"
+import { Input, ScrollArea, matchesShortcut, text, wrap } from "tui"
 import { clean } from "./backend.mjs"
 import { commandFor, fieldsFor, workflows } from "./forms.mjs"
 import { active, artifacts, eventLine, jobLines, openArtifact, probeLines, problems, statusLabel } from "./presentation.mjs"
 
-const theme = {
-  ...defaultTheme,
-  primary: { fg: "#79d9bc", bold: true },
-  heading: { fg: "#79d9bc", bold: true },
-}
+import { bodyStyle, inputSurface, menu, panel, prepareFrame, sectionTabs, statusColor, theme } from "./workbench.mjs"
+
 const homeItems = [
-  ...Object.entries(workflows).map(([value, workflow]) => ({ value, label: workflow.title })),
-  { value: "jobs", label: "Recent jobs" },
-  { value: "doctor", label: "Doctor · check setup" },
+  { value: "atlas", label: workflows.atlas.title, group: "Workflows", meta: "Bilibili / YouTube" },
+  { value: "live", label: workflows.live.title, group: "Workflows", meta: "Live journal" },
+  { value: "songcut", label: workflows.songcut.title, group: "Workflows", meta: "Audio & lyrics" },
+  { value: "jobs", label: "Recent jobs", group: "Workspace", meta: "Resume & inspect" },
+  { value: "doctor", label: "Doctor · check setup", group: "Workspace", meta: "Runtime" },
 ]
 const jobKinds = ["all", "atlas", "live", "songcut"]
-const rowRect = (frame, y, rows = 1) => ({ x: 2, y, columns: frame.rect.columns - 4, rows })
 
 export function createBliSolverApp(backend, { open = openArtifact, exit = () => {} } = {}) {
   let screen = "home"
@@ -34,6 +32,8 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
   let noticeText
   let recent = []
   let filter = "all"
+  let query = ""
+  let searching = false
   let job
   let details
   let detailTab = "summary"
@@ -74,7 +74,8 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
     goto("form")
   }
   const showJobs = (keepFilter = false) => {
-    if (!keepFilter) filter = "all"
+    if (!keepFilter) { filter = "all"; query = "" }
+    searching = false
     goto("jobs")
     return busy("Loading recent jobs", async () => {
       const payload = await backend.job("list")
@@ -210,7 +211,7 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
   }
 
   function list(id, items, onValueChange, rect, extra = {}) {
-    Listbox.Root(frame, { id, items, onValueChange, ...extra }, root => Listbox.Content(root, rect))
+    menu(frame, id, items, onValueChange, rect, extra)
   }
 
   function lines(id, content, rect, tail = false) {
@@ -218,59 +219,62 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
     ScrollArea.Root(frame, {
       id, lines: wrapped, stickToEnd: tail,
       ...(tail ? { defaultOffset: Math.max(0, wrapped.length - rect.rows) } : {}),
-    }, root => ScrollArea.Viewport(root, rect))
+    }, root => ScrollArea.Viewport(root, rect, viewport => {
+      const offset = viewport.api.offset()
+      for (const [index, line] of wrapped.slice(offset, offset + viewport.rect.rows).entries()) {
+        text(frame, viewport.rect.x, viewport.rect.y + index, line, bodyStyle, viewport.rect)
+      }
+    }))
   }
 
-  function label(y, value, style) {
-    text(frame, 2, y, truncate(clean(value).replace(/\n/g, " "), frame.rect.columns - 4), style)
-  }
-
-  function header(title, subtitle, guide) {
-    const last = frame.rect.rows - 1
-    paint(frame, rowRect(frame, 0), { bg: "default" })
-    label(0, "BliSolver  /  " + title, frame.theme.heading)
-    label(1, subtitle, frame.theme.muted)
-    if (message) {
-      const line = error && screen !== "notice"
-        ? truncate(message.replace(/\n/g, " "), frame.rect.columns - 17) + "  F1 Details" : message
-      label(last - 2, line, error ? frame.theme.destructive : frame.theme.primary)
-    }
-    const guideLines = wrap(guide, frame.rect.columns - 4).slice(0, 2)
-    guideLines.forEach((line, index) => label(last - guideLines.length + 1 + index, line, frame.theme.muted))
-    return rowRect(frame, 3, last - 5)
+  function header(title, subtitle, guide, layout = {}) {
+    return panel(frame, {
+      title: "BliSolver  /  " + title, subtitle, guide, message: screen === "notice" ? "" : message,
+      error: error && screen !== "notice", ...layout,
+    })
   }
 
   function view(nextFrame) {
     frame = nextFrame
     const { columns, rows } = frame.rect
+    prepareFrame(frame)
     if (columns < 44 || rows < 12) {
       text(frame, 0, 0, "BliSolver needs at least 44 × 12 cells.", frame.theme.heading, frame.rect)
       text(frame, 0, 1, "Resize the terminal, or Ctrl+C to exit.", frame.theme.muted, frame.rect)
       return
     }
     if (screen === "home") {
-      const body = header("Media workbench", "Choose a workflow or check the local runtime.", "↑↓ Choose  Enter Open  Q Quit")
+      const body = header("Media workbench", "Choose a workflow or reopen a saved job.", "↑↓ Choose  Enter Open  Q Quit", { home: true, bodyRows: 8 })
       list("home", homeItems, chooseHome, body)
     } else if (screen === "form") {
       const flow = workflows[kind]
-      const body = header(flow.title, flow.description, "↑↓ Choose  Enter Edit/Run  F5 Preview  F6 Run  Esc Back")
       const values = drafts[kind]
       const items = fieldsFor(kind, values, advanced).map(field => ({
         value: field.key,
-        label: field.label + "  ·  " + (field.options?.find(([key]) => key === (values[field.key] ?? ""))?.[1] ||
-          values[field.key] || (field.options ? "No" : "—")),
+        label: field.label,
+        group: flow.advanced?.includes(field) ? "Processing" : "Input",
+        keepEnd: !field.options,
+        meta: field.options?.find(([key]) => key === (values[field.key] ?? ""))?.[1] ||
+          values[field.key] || (field.options ? "No" : "—"),
       }))
-      if (flow.advanced) items.push({ value: "action:advanced", label: advanced ? "− Hide advanced options" : "+ Advanced options" })
-      items.push({ value: "action:preview", label: "› " + flow.preview }, { value: "action:start", label: "› " + flow.start })
+      if (flow.advanced) items.push({ value: "action:advanced", label: advanced ? "Hide advanced options" : "Advanced options", group: "Actions" })
+      items.push({ value: "action:preview", label: flow.preview, group: "Actions", meta: "F5" },
+        { value: "action:start", label: flow.start, group: "Actions", meta: "F6" })
+      const body = header(flow.title, flow.description, "↑↓ Choose  Enter Edit/Run  F5 Preview  F6 Run  Esc Back",
+        { bodyRows: Math.min(items.length + 3, 22) })
       list("form-" + kind, items, selectForm, body, {
         highlighted: items.some(item => item.value === formHighlight) ? formHighlight : items[0].value,
         onHighlight: value => { formHighlight = value },
       })
     } else if (screen === "edit") {
-      const body = header(edited.label, edited.hint, "Enter Save  Esc Cancel")
+      const body = header(edited.label, edited.hint,
+        edited.options ? "↑↓ Choose  Enter Save  Esc Cancel" : "Enter Save  Esc Cancel",
+        { maxWidth: 60, bodyRows: (edited.options?.length ?? 1) + 1 })
       if (edited.options) {
         const selected = edited.options.some(([key]) => key === editValue) ? editValue : edited.options[0][0]
-        list("edit-" + edited.key, edited.options.map(([value, label]) => ({ value, label })), saveField, body, {
+        list("edit-" + edited.key, edited.options.map(([value, label]) => ({
+          value, label, checked: value === selected, meta: value === selected ? "Current" : "",
+        })), saveField, body, {
           defaultHighlighted: selected,
         })
       } else {
@@ -278,7 +282,7 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
           id: "edit-" + edited.key, value: editValue,
           placeholder: "Type or paste; leave empty to clear",
           onValueChange: value => { editValue = value }, onSubmit: saveField,
-        }, input => Input.Field(input, { ...body, rows: 1 }))
+        }, input => Input.Field(input, inputSurface(frame, { ...body, rows: 1 })))
       }
     } else if (screen === "preview") {
       const failed = result.status === "failed"
@@ -286,25 +290,53 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
         "Review the result before starting a job.", "↑↓ Scroll  F6 Run  Esc Back")
       lines("preview", probeLines(kind, result), body)
     } else if (screen === "jobs") {
+      const shown = recent.filter(item => (filter === "all" || filter === item.kind) &&
+        [item.title, item.job_id, workflows[item.kind].title, statusLabel(item.status)]
+          .join(" ").toLowerCase().includes(query.trim().toLowerCase()))
+      const groups = new Set(shown.map(item => item.kind))
+      const showSearch = searching || query
       const body = header("Recent jobs", "Latest 100 saved jobs · " + (workflows[filter]?.title ?? "All workflows"),
-        "↑↓ Choose  Enter Inspect  F Filter  R Refresh  Esc Home")
-      const byKey = new Map(recent.filter(item => filter === "all" || filter === item.kind)
-        .map(item => [item.kind + "-" + item.job_id, item]))
-      list("jobs", [...byKey].map(([value, item]) => ({
-        value, label: [workflows[item.kind].title, item.job_id.slice(0, 8),
-          item.status && statusLabel(item.status), item.title,
-          new Date(item.at * 1000).toLocaleString()].filter(Boolean).join("  ·  "),
-      })), value => {
-        const item = byKey.get(value)
-        if (!pending && item) setDetail({ kind: item.kind, id: item.job_id, fromList: true })
-      }, body)
+        searching ? "Enter Apply  Tab Results  Esc Clear" :
+          "↑↓ Choose  Enter Inspect  / Search  F Filter  R Refresh  " + (query ? "Esc Clear" : "Esc Home"),
+        { maxWidth: 98, bodyRows: Math.max(7, Math.min(shown.length + groups.size + (showSearch ? 2 : 0), 24)) })
+      const byKey = new Map()
+      for (const group of groups) {
+        for (const item of shown.filter(item => item.kind === group)) byKey.set(item.kind + "-" + item.job_id, item)
+      }
+      if (showSearch) {
+        const searchRect = inputSurface(frame, { ...body, rows: 1 })
+        if (searching) {
+          Input.Root(frame, { id: "job-query", value: query, placeholder: "Search jobs by title, status or ID",
+            onValueChange: value => { query = value }, onSubmit: () => { searching = false } },
+          input => Input.Field(input, searchRect))
+        } else {
+          text(frame, searchRect.x, searchRect.y, query, theme.muted, searchRect)
+        }
+      }
+      const rows = [...byKey].map(([value, item]) => ({
+        value, group: workflows[item.kind].title, label: item.title || item.job_id.slice(0, 8),
+        meta: [item.status && statusLabel(item.status), item.job_id.slice(0, 8)].filter(Boolean).join("  ·  "),
+        tone: statusColor(item.status),
+      }))
+      const listArea = showSearch ? { ...body, y: body.y + 2, rows: body.rows - 2 } : body
+      if (rows.length) {
+        list(searching ? "job-matches" : "jobs", rows, value => {
+          const item = byKey.get(value)
+          if (!pending && item) setDetail({ kind: item.kind, id: item.job_id, fromList: true })
+        }, listArea)
+      } else if (query) {
+        text(frame, listArea.x, listArea.y, "No jobs match this search.", theme.muted)
+      }
     } else if (screen === "detail") {
       const subtitle = statusLabel(details?.status) + " · " + job.id.slice(0, 8) + " · " + detailTab
       const guide = detailTab === "artifacts" ? "Enter Open  Ctrl+Y Copy path  Esc Back  Ctrl+S Summary"
         : (job.kind === "live" ? "Esc Back  Ctrl+S Summary  Ctrl+E Events  Ctrl+A Files  Ctrl+L Log" +
           (active.has(details?.status) && details.status !== "stopping" ? "  X Stop" : "")
           : "Esc Back  Ctrl+S Summary  Ctrl+L Log  Ctrl+A Files")
-      const body = header(workflows[job.kind].title, subtitle, guide)
+      const panelBody = header(workflows[job.kind].title, subtitle, guide, { maxWidth: 100, tone: statusColor(details?.status) })
+      const tabs = [["summary", "Summary"], ...(job.kind === "live" ? [["events", "Events"]] : []),
+        ["log", "Log"], ["artifacts", "Files"]]
+      const body = sectionTabs(frame, panelBody, tabs, detailTab)
       if (detailTab === "events") {
         lines("events-" + job.id, eventFeed.length ? eventFeed : [
           active.has(details?.status) ? "Waiting for events." : "No event records reported.",
@@ -317,24 +349,24 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
         if (outputs.length) {
           list("artifacts", outputs.map(item => ({ value: item.path, label: item.label + "  ·  " + item.path })),
             path => void busy("Opening artifact", async () => { await open(path); feedback("Opened artifact.") }),
-            { ...body, rows: body.rows - 3 }, { onHighlight: path => { job.artifact = path } })
-          job.artifact ??= outputs[0].path
-          wrap(clean(job.artifact), body.columns).slice(0, 2).forEach((line, index) =>
-            label(body.y + body.rows - 2 + index, line, frame.theme.muted))
+            { ...body, rows: Math.max(1, body.rows - 3) }, { onHighlight: path => { job.artifact = path } })
+          if (!outputs.some(item => item.path === job.artifact)) job.artifact = outputs[0].path
+          if (body.rows >= 4) wrap(clean(job.artifact), body.columns).slice(0, 2).forEach((line, index) =>
+            text(frame, body.x, body.y + body.rows - 2 + index, line, theme.muted, body))
         } else {
-          label(body.y, "No output files have been reported yet.", frame.theme.muted)
+          text(frame, body.x, body.y, "No output files have been reported yet.", theme.muted, body)
         }
       } else lines("summary", jobLines(job, details), body)
     } else if (screen === "confirm-stop") {
       const body = header("Stop capture?", "The worker will drain accepted events and retain available output.",
-        "↑↓ Choose  Enter Confirm  Esc Back")
+        "↑↓ Choose  Enter Confirm  Esc Back", { maxWidth: 68, bodyRows: 3 })
       list("stop", [{ value: "back", label: "Keep capturing" }, { value: "stop", label: "Stop capture" }],
         value => value === "back" ? goto("detail") : void stopLive(), body)
     } else if (screen === "confirm-songcut") {
       const { cloud, clips } = pendingStart.request.manifest
       const body = header("Run paid songcut?", "Estimated spend limit " + cloud.budget_cny + " CNY · " +
         (clips?.length ?? 0) + " clip(s).",
-        "↑↓ Choose  Enter Confirm  Esc Back")
+        "↑↓ Choose  Enter Confirm  Esc Back", { maxWidth: 68, bodyRows: 3 })
       list("paid-songcut", [{ value: "back", label: "Go back" }, { value: "run", label: "Start with DashScope" }],
         value => value === "back" ? goto("form") : void busy("Starting songcut", () => startJob(pendingStart)), body)
     } else if (screen === "notice") {
@@ -368,6 +400,7 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
       else if (screen === "confirm-stop") goto("detail")
       else if (screen === "detail" && job.fromList) void showJobs(true)
       else if (screen === "detail") goto("form")
+      else if (screen === "jobs" && (searching || query)) { searching = false; query = ""; redraw() }
       else goto("home")
       return true
     }
@@ -380,12 +413,17 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
       void execute("preview")
       return true
     }
-    if (screen === "jobs" && key.text === "f") {
+    if (screen === "jobs" && !searching && key.text === "/") {
+      searching = true
+      redraw()
+      return true
+    }
+    if (screen === "jobs" && !searching && key.text === "f") {
       filter = jobKinds[(jobKinds.indexOf(filter) + 1) % jobKinds.length]
       redraw()
       return true
     }
-    if (screen === "jobs" && key.text === "r") { void showJobs(true); return true }
+    if (screen === "jobs" && !searching && key.text === "r") { void showJobs(true); return true }
     if (screen === "doctor" && key.text === "r") { chooseHome("doctor"); return true }
     if (screen === "detail") {
       const live = job.kind === "live"
