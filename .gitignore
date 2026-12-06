@@ -29,3 +29,6 @@ venv/
 .ruff_cache/
 build/
 dist/
+
+# terminal workbench dependencies
+/tui/node_modules/

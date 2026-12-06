@@ -1,0 +1,414 @@
+import { Input, Listbox, ScrollArea, defaultTheme, matchesShortcut, paint, text, truncate, wrap } from "tui"
+import { clean } from "./backend.mjs"
+import { commandFor, fieldsFor, workflows } from "./forms.mjs"
+import { active, artifacts, eventLine, jobLines, openArtifact, probeLines, problems, statusLabel } from "./presentation.mjs"
+
+const theme = {
+  ...defaultTheme,
+  primary: { fg: "#79d9bc", bold: true },
+  heading: { fg: "#79d9bc", bold: true },
+}
+const homeItems = [
+  ...Object.entries(workflows).map(([value, workflow]) => ({ value, label: workflow.title })),
+  { value: "jobs", label: "Recent jobs" },
+  { value: "doctor", label: "Doctor · check setup" },
+]
+const jobKinds = ["all", "atlas", "live", "songcut"]
+const rowRect = (frame, y, rows = 1) => ({ x: 2, y, columns: frame.rect.columns - 4, rows })
+
+export function createBliSolverApp(backend, { open = openArtifact, exit = () => {} } = {}) {
+  let screen = "home"
+  let kind = "atlas"
+  let frame
+  let pending = ""
+  let message = ""
+  let error = false
+  let advanced = false
+  let formHighlight = ""
+  let edited
+  let editValue = ""
+  const drafts = Object.fromEntries(Object.entries(workflows).map(([name, workflow]) => [name, { ...workflow.defaults }]))
+  let result
+  let pendingStart
+  let noticeReturn
+  let noticeText
+  let recent = []
+  let filter = "all"
+  let job
+  let details
+  let detailTab = "summary"
+  let detailBusy = false
+  let eventCursor = 0
+  let eventFeed = []
+  let eventsComplete = false
+  let detailEpoch = 0
+
+  const redraw = () => frame?.redraw()
+  const feedback = (value, failed = false) => {
+    message = clean(value)
+    error = failed
+    redraw()
+  }
+  const goto = next => {
+    if (screen === "detail" || screen === "confirm-stop") {
+      if (next !== "detail" && next !== "confirm-stop") detailEpoch += 1
+    }
+    screen = next
+    feedback("")
+  }
+  const busy = async (label, action) => {
+    if (pending) return
+    pending = label
+    feedback(label + "…")
+    try {
+      await action()
+    } catch (err) {
+      feedback(err.message, true)
+    } finally {
+      pending = ""
+      redraw()
+    }
+  }
+  const saveField = value => {
+    drafts[kind][edited.key] = value
+    goto("form")
+  }
+  const showJobs = (keepFilter = false) => {
+    if (!keepFilter) filter = "all"
+    goto("jobs")
+    return busy("Loading recent jobs", async () => {
+      const payload = await backend.job("list")
+      if (payload.status === "failed") throw new Error(problems(payload.error).join(" "))
+      recent = payload.jobs
+      feedback(recent.length ? "" : "No saved jobs yet. Start one from Home.")
+    })
+  }
+  const setDetail = selected => {
+    job = selected
+    detailEpoch += 1
+    detailBusy = false
+    details = null
+    eventCursor = 0
+    eventFeed = []
+    eventsComplete = false
+    detailTab = job.kind === "live" ? "events" : "summary"
+    goto("detail")
+    void refresh()
+  }
+  const startJob = async command => {
+    result = await backend.job(command.job, command.request)
+    if (result.job_id) setDetail({ id: result.job_id, kind })
+    else feedback(problems(result.error).join(" ") || "Could not create job.", true)
+  }
+  const execute = action => {
+    let command
+    try {
+      command = commandFor(kind, drafts[kind], action)
+    } catch (err) {
+      feedback(err.message, true)
+      return
+    }
+    return busy(action === "preview" ? workflows[kind].preview : workflows[kind].start, async () => {
+      if (command.cli) {
+        result = await backend.cli(command.cli)
+        goto("preview")
+      } else if (command.plan) {
+        const plan = await backend.cli(command.plan)
+        if (plan.status !== "planned") {
+          result = plan
+          goto("preview")
+        } else {
+          const start = { ...command, request: { ...command.request, manifest: plan.manifest } }
+          if (plan.manifest.backend === "dashscope") {
+            pendingStart = start
+            goto("confirm-songcut")
+          } else {
+            await startJob(start)
+          }
+        }
+      } else {
+        await startJob(command)
+      }
+    })
+  }
+  const chooseHome = value => {
+    if (pending) return
+    if (value === "jobs") return void showJobs()
+    if (value === "doctor") {
+      result = null
+      goto("doctor")
+      return void busy("Checking runtime", async () => {
+        result = await backend.cli(["doctor", "--json"])
+        feedback("")
+      })
+    }
+    kind = value
+    formHighlight = ""
+    advanced = false
+    goto("form")
+  }
+  const selectForm = value => {
+    if (pending) return
+    if (value === "action:preview") return void execute("preview")
+    if (value === "action:start") return void execute("start")
+    if (value === "action:advanced") {
+      advanced = !advanced
+      if (advanced) formHighlight = workflows[kind].advanced[0].key
+      goto("form")
+      return
+    }
+    edited = fieldsFor(kind, drafts[kind], advanced).find(field => field.key === value)
+    if (!edited) return
+    editValue = drafts[kind][value] ?? ""
+    goto("edit")
+  }
+  const stopLive = () => {
+    if (!active.has(details?.status) || job.kind !== "live") return goto("detail")
+    return busy("Requesting graceful stop", async () => {
+      const state = await backend.job("live-stop", { job_id: job.id })
+      if (state.status === "failed" && !state.job_id) {
+        feedback(problems(state.error).join(" "), true)
+      } else {
+        detailEpoch += 1
+        detailBusy = false
+        details = state
+        goto("detail")
+        void refresh()
+      }
+    })
+  }
+  async function refresh() {
+    if (!job || detailBusy || (screen !== "detail" && screen !== "confirm-stop")) return
+    if (details && !active.has(details.status) && (job.kind !== "live" || eventsComplete)) return
+    detailBusy = true
+    const epoch = detailEpoch
+    const target = job
+    try {
+      const next = await backend.job(target.kind + "-get", { job_id: target.id })
+      if (epoch !== detailEpoch) return
+      if (next.bridge_error) {
+        throw new Error(problems(next.error).join(" ") || "Could not refresh the current job.")
+      }
+      details = next
+      if (target.kind === "live" && next.status === "unknown") eventsComplete = true
+      if (target.kind === "live" && !eventsComplete && next.status !== "unknown") {
+        const page = await backend.job("live-events", { job_id: target.id, cursor: eventCursor })
+        if (epoch !== detailEpoch) return
+        if (!Array.isArray(page.events)) throw new Error(problems(page.error).join(" ") || "Could not read the event journal.")
+        if (page.journal_truncated) details.journal_truncated = true
+        eventFeed = [...eventFeed, ...page.events.map(eventLine)].slice(-400)
+        eventCursor = page.next_cursor
+        eventsComplete = page.eof
+      }
+      if (error && !pending) feedback("")
+    } catch (err) {
+      if (epoch === detailEpoch) feedback(err.message, true)
+    } finally {
+      if (epoch === detailEpoch) detailBusy = false
+      redraw()
+    }
+  }
+
+  function list(id, items, onValueChange, rect, extra = {}) {
+    Listbox.Root(frame, { id, items, onValueChange, ...extra }, root => Listbox.Content(root, rect))
+  }
+
+  function lines(id, content, rect, tail = false) {
+    const wrapped = content.flatMap(line => wrap(clean(line), Math.max(1, rect.columns - 2)))
+    ScrollArea.Root(frame, {
+      id, lines: wrapped, stickToEnd: tail,
+      ...(tail ? { defaultOffset: Math.max(0, wrapped.length - rect.rows) } : {}),
+    }, root => ScrollArea.Viewport(root, rect))
+  }
+
+  function label(y, value, style) {
+    text(frame, 2, y, truncate(clean(value).replace(/\n/g, " "), frame.rect.columns - 4), style)
+  }
+
+  function header(title, subtitle, guide) {
+    const last = frame.rect.rows - 1
+    paint(frame, rowRect(frame, 0), { bg: "default" })
+    label(0, "BliSolver  /  " + title, frame.theme.heading)
+    label(1, subtitle, frame.theme.muted)
+    if (message) {
+      const line = error && screen !== "notice"
+        ? truncate(message.replace(/\n/g, " "), frame.rect.columns - 17) + "  F1 Details" : message
+      label(last - 2, line, error ? frame.theme.destructive : frame.theme.primary)
+    }
+    const guideLines = wrap(guide, frame.rect.columns - 4).slice(0, 2)
+    guideLines.forEach((line, index) => label(last - guideLines.length + 1 + index, line, frame.theme.muted))
+    return rowRect(frame, 3, last - 5)
+  }
+
+  function view(nextFrame) {
+    frame = nextFrame
+    const { columns, rows } = frame.rect
+    if (columns < 44 || rows < 12) {
+      text(frame, 0, 0, "BliSolver needs at least 44 × 12 cells.", frame.theme.heading, frame.rect)
+      text(frame, 0, 1, "Resize the terminal, or Ctrl+C to exit.", frame.theme.muted, frame.rect)
+      return
+    }
+    if (screen === "home") {
+      const body = header("Media workbench", "Choose a workflow or check the local runtime.", "↑↓ Choose  Enter Open  Q Quit")
+      list("home", homeItems, chooseHome, body)
+    } else if (screen === "form") {
+      const flow = workflows[kind]
+      const body = header(flow.title, flow.description, "↑↓ Choose  Enter Edit/Run  F5 Preview  F6 Run  Esc Back")
+      const values = drafts[kind]
+      const items = fieldsFor(kind, values, advanced).map(field => ({
+        value: field.key,
+        label: field.label + "  ·  " + (field.options?.find(([key]) => key === (values[field.key] ?? ""))?.[1] ||
+          values[field.key] || (field.options ? "No" : "—")),
+      }))
+      if (flow.advanced) items.push({ value: "action:advanced", label: advanced ? "− Hide advanced options" : "+ Advanced options" })
+      items.push({ value: "action:preview", label: "› " + flow.preview }, { value: "action:start", label: "› " + flow.start })
+      list("form-" + kind, items, selectForm, body, {
+        highlighted: items.some(item => item.value === formHighlight) ? formHighlight : items[0].value,
+        onHighlight: value => { formHighlight = value },
+      })
+    } else if (screen === "edit") {
+      const body = header(edited.label, edited.hint, "Enter Save  Esc Cancel")
+      if (edited.options) {
+        const selected = edited.options.some(([key]) => key === editValue) ? editValue : edited.options[0][0]
+        list("edit-" + edited.key, edited.options.map(([value, label]) => ({ value, label })), saveField, body, {
+          defaultHighlighted: selected,
+        })
+      } else {
+        Input.Root(frame, {
+          id: "edit-" + edited.key, value: editValue,
+          placeholder: "Type or paste; leave empty to clear",
+          onValueChange: value => { editValue = value }, onSubmit: saveField,
+        }, input => Input.Field(input, { ...body, rows: 1 }))
+      }
+    } else if (screen === "preview") {
+      const failed = result.status === "failed"
+      const body = header(workflows[kind].preview, failed ? "The request needs attention." :
+        "Review the result before starting a job.", "↑↓ Scroll  F6 Run  Esc Back")
+      lines("preview", probeLines(kind, result), body)
+    } else if (screen === "jobs") {
+      const body = header("Recent jobs", "Latest 100 saved jobs · " + (workflows[filter]?.title ?? "All workflows"),
+        "↑↓ Choose  Enter Inspect  F Filter  R Refresh  Esc Home")
+      const byKey = new Map(recent.filter(item => filter === "all" || filter === item.kind)
+        .map(item => [item.kind + "-" + item.job_id, item]))
+      list("jobs", [...byKey].map(([value, item]) => ({
+        value, label: [workflows[item.kind].title, item.job_id.slice(0, 8),
+          item.status && statusLabel(item.status), item.title,
+          new Date(item.at * 1000).toLocaleString()].filter(Boolean).join("  ·  "),
+      })), value => {
+        const item = byKey.get(value)
+        if (!pending && item) setDetail({ kind: item.kind, id: item.job_id, fromList: true })
+      }, body)
+    } else if (screen === "detail") {
+      const subtitle = statusLabel(details?.status) + " · " + job.id.slice(0, 8) + " · " + detailTab
+      const guide = detailTab === "artifacts" ? "Enter Open  Ctrl+Y Copy path  Esc Back  Ctrl+S Summary"
+        : (job.kind === "live" ? "Esc Back  Ctrl+S Summary  Ctrl+E Events  Ctrl+A Files  Ctrl+L Log" +
+          (active.has(details?.status) && details.status !== "stopping" ? "  X Stop" : "")
+          : "Esc Back  Ctrl+S Summary  Ctrl+L Log  Ctrl+A Files")
+      const body = header(workflows[job.kind].title, subtitle, guide)
+      if (detailTab === "events") {
+        lines("events-" + job.id, eventFeed.length ? eventFeed : [
+          active.has(details?.status) ? "Waiting for events." : "No event records reported.",
+          ...problems(details?.error),
+        ], body, true)
+      } else if (detailTab === "log") {
+        lines("log-" + job.id, details?.log ? details.log.split("\n") : ["No progress log yet."], body, true)
+      } else if (detailTab === "artifacts") {
+        const outputs = artifacts(job.kind, details)
+        if (outputs.length) {
+          list("artifacts", outputs.map(item => ({ value: item.path, label: item.label + "  ·  " + item.path })),
+            path => void busy("Opening artifact", async () => { await open(path); feedback("Opened artifact.") }),
+            { ...body, rows: body.rows - 3 }, { onHighlight: path => { job.artifact = path } })
+          job.artifact ??= outputs[0].path
+          wrap(clean(job.artifact), body.columns).slice(0, 2).forEach((line, index) =>
+            label(body.y + body.rows - 2 + index, line, frame.theme.muted))
+        } else {
+          label(body.y, "No output files have been reported yet.", frame.theme.muted)
+        }
+      } else lines("summary", jobLines(job, details), body)
+    } else if (screen === "confirm-stop") {
+      const body = header("Stop capture?", "The worker will drain accepted events and retain available output.",
+        "↑↓ Choose  Enter Confirm  Esc Back")
+      list("stop", [{ value: "back", label: "Keep capturing" }, { value: "stop", label: "Stop capture" }],
+        value => value === "back" ? goto("detail") : void stopLive(), body)
+    } else if (screen === "confirm-songcut") {
+      const { cloud, clips } = pendingStart.request.manifest
+      const body = header("Run paid songcut?", "Estimated spend limit " + cloud.budget_cny + " CNY · " +
+        (clips?.length ?? 0) + " clip(s).",
+        "↑↓ Choose  Enter Confirm  Esc Back")
+      list("paid-songcut", [{ value: "back", label: "Go back" }, { value: "run", label: "Start with DashScope" }],
+        value => value === "back" ? goto("form") : void busy("Starting songcut", () => startJob(pendingStart)), body)
+    } else if (screen === "notice") {
+      const body = header("Request details", "Use the message below to resolve the problem.", "↑↓ Scroll  Esc Back")
+      lines("notice", noticeText.split("\n"), body)
+    } else if (screen === "doctor") {
+      const body = header("Doctor", result ? statusLabel(result.status) :
+        error ? "Runtime check failed" : "Checking local dependencies…", "↑↓ Scroll  R Run again  Esc Home")
+      lines("doctor", (result?.checks ?? []).flatMap(check => [
+        "[" + check.stage + "] " + check.name + " · " + statusLabel(check.status),
+        "  " + check.detail,
+      ]), body)
+    }
+  }
+
+  function keys(key) {
+    if (pending) return key.name === "escape" || matchesShortcut(key, "ctrl+c") || key.name === "enter"
+    if (key.name === "f1" && error && screen !== "notice") {
+      noticeReturn = screen
+      noticeText = message
+      // Preserve the active monitor and resume its current state when the message is closed.
+      screen = "notice"
+      redraw()
+      return true
+    }
+    if (key.name === "escape") {
+      if (screen === "home") exit()
+      else if (["edit", "preview"].includes(screen)) goto("form")
+      else if (screen === "confirm-songcut") goto("form")
+      else if (screen === "notice") goto(noticeReturn)
+      else if (screen === "confirm-stop") goto("detail")
+      else if (screen === "detail" && job.fromList) void showJobs(true)
+      else if (screen === "detail") goto("form")
+      else goto("home")
+      return true
+    }
+    if (screen === "home" && key.text === "q") { exit(); return true }
+    if (["form", "preview"].includes(screen) && matchesShortcut(key, "f6")) {
+      void execute("start")
+      return true
+    }
+    if (screen === "form" && matchesShortcut(key, "f5")) {
+      void execute("preview")
+      return true
+    }
+    if (screen === "jobs" && key.text === "f") {
+      filter = jobKinds[(jobKinds.indexOf(filter) + 1) % jobKinds.length]
+      redraw()
+      return true
+    }
+    if (screen === "jobs" && key.text === "r") { void showJobs(true); return true }
+    if (screen === "doctor" && key.text === "r") { chooseHome("doctor"); return true }
+    if (screen === "detail") {
+      const live = job.kind === "live"
+      if (key.text === "x" && live && active.has(details?.status) && details.status !== "stopping") {
+        goto("confirm-stop")
+        return true
+      }
+      if (matchesShortcut(key, "ctrl+y") && detailTab === "artifacts" && job.artifact) {
+        frame.copy(job.artifact)
+        feedback("Artifact path copied.")
+        return true
+      }
+      const tabs = [["ctrl+s", "summary"], ["ctrl+a", "artifacts"], ["ctrl+l", "log"],
+        ...(live ? [["ctrl+e", "events"]] : [])]
+      const target = tabs.find(([shortcut]) => matchesShortcut(key, shortcut))?.[1]
+      if (target) {
+        detailTab = target
+        feedback("")
+        return true
+      }
+    }
+    return false
+  }
+
+  return { options: { view, keys, mouse: true, theme }, refresh }
+}

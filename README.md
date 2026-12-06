@@ -8,6 +8,12 @@
 
 ---
 
+## Use the terminal workbench
+
+Run `npm --prefix tui ci` with Node.js 24 or later, then `node tui/main.mjs` from the checkout.
+The [terminal workbench guide](tui/README.md) covers Python setup, video ingest, live capture,
+songcut, and how to reopen saved jobs.
+
 ## Agents: start here
 
 **Before operating on a video, read [blisolver-video-ingestion / SKILL.md](skills/blisolver-video-ingestion/SKILL.md).**

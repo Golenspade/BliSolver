@@ -8,6 +8,12 @@
 
 ---
 
+## 使用终端工作台
+
+在仓库根目录用 Node.js 24 或更高版本运行 `npm --prefix tui ci`，然后运行
+`node tui/main.mjs`。[终端工作台指南](tui/README.md) 介绍 Python 环境、点播入库、
+直播采集、制作歌切以及如何重新打开已有任务。
+
 ## Agent 从这里开始
 
 **使用本仓库处理视频前，先读取 [blisolver-video-ingestion / SKILL.md](skills/blisolver-video-ingestion/SKILL.md)。**

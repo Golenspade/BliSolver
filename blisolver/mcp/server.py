@@ -230,9 +230,13 @@ def job_status(rec: JobRecord) -> JobStatus:
 
 def _log_tail(rec: JobRecord, limit: int = 800) -> str:
     log = Path(rec.log_path)
-    if not log.exists():
+    try:
+        with log.open("rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - limit * 4))
+            return handle.read(limit * 4).decode("utf-8", errors="replace")[-limit:]
+    except FileNotFoundError:
         return ""
-    return log.read_text(encoding="utf-8", errors="replace")[-limit:]
 
 
 # --- mode -> ingest flags ------------------------------------------------------------
@@ -245,7 +249,7 @@ _MODE_FLAGS = {
 
 
 def start_ingest_job(
-    url: str, mode: str, settings: Settings
+    url: str, mode: str, settings: Settings, *, ingest_options: list[str] | None = None
 ) -> JobRecord:
     """Resolve the URL, spawn a non-blocking `blisolver ingest --json` subprocess, return its record.
 
@@ -259,7 +263,12 @@ def start_ingest_job(
     """
     if mode not in _MODE_FLAGS:
         raise ValueError(f"unknown mode {mode!r}; expected one of {list(_MODE_FLAGS)}")
-    if mode == "force_whisper":
+    options = None
+    if ingest_options is not None:
+        from ..cli import parse_args
+
+        options = parse_args(["ingest", url, *ingest_options])
+    if mode == "force_whisper" or (options is not None and options.force_whisper):
         # A short URL may need network resolution. Diagnose forced local ASR before that,
         # before creating job files, and before launching an inevitably failing child.
         require_whisper_runtime()
@@ -267,10 +276,13 @@ def start_ingest_job(
     job_id = uuid.uuid4().hex
     result_path = str(_jobs_dir(settings) / f"{job_id}.result.json")
     log_path = str(_jobs_dir(settings) / f"{job_id}.log")
-    flags = _MODE_FLAGS[mode]
+    flags = (
+        ["--no-vision", "--no-frame-images", "--json", *_MODE_FLAGS[mode]]
+        if ingest_options is None else ["--json", *ingest_options]
+    )
     cmd = [
         sys.executable, "-m", "blisolver.cli", "ingest", url,
-        "--no-vision", "--no-frame-images", "--json", *flags,
+        *flags,
     ]
     env = os.environ.copy()
     # The explicit store must win over inherited paths, including after a server rebuild.
@@ -285,7 +297,8 @@ def start_ingest_job(
             cmd, stdout=result_f, stderr=log_f, cwd=str(PROJECT_ROOT), env=env,
         )
     rec = JobRecord(
-        job_id=job_id, url=url, canonical_id=canonical.id, part=canonical.part,
+        job_id=job_id, url=url, canonical_id=canonical.id,
+        part=options.part if options and options.part is not None else canonical.part,
         mode=mode, pid=proc.pid, started_at=time.time(),
         result_path=result_path, log_path=log_path,
     )
