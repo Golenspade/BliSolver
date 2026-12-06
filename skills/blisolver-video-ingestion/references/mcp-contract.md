@@ -240,3 +240,10 @@ environment, because the Skill and MCP surfaces intentionally share that runtime
 its persisted result. They share the existing start/poll rate limits and add no MCP Tasks extension.
 They may download media and call paid external models when explicitly selected in the manifest.
 Read [the songcut guide](songcut.md) for the manifest, artifacts, budget and recovery contract.
+
+`review_songcut_lyrics(job_id, clip_id, action, ...)` works on the rendered audio from a completed
+clip. `inspect` reads the initial text and highlights gaps. `window` uses local Whisper to return
+timestamped tokens for an interval of up to 31 seconds. `draft` accepts editable cues linked to
+those tokens and writes a separate LRC and review receipt under the configured cache. The tool uses
+the job's artifact receipt to bind the evidence to the exact audio. See the songcut guide for
+the review sequence, uncovered ranges, and unverified lines.

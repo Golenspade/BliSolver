@@ -90,7 +90,8 @@ Repeat the command with the same `--out` to resume. Failed clips are reported in
 pipeline records paid submissions before polling and leaves uncertain requests for
 reconciliation. The budget uses configurable rate estimates. Creating `STOP` inside the output
 root blocks new paid requests while already-submitted Filetrans tasks can still be collected.
-MCP exposes `make_songcut` / `get_songcut`.
+MCP exposes `make_songcut` and `get_songcut`. Use `review_songcut_lyrics` to inspect gaps,
+recheck time windows of the rendered audio, and save a separate lyric draft.
 See the [guide](skills/blisolver-video-ingestion/references/songcut.md) for manifests, all flags,
 storage options, cost accounting and recovery.
 

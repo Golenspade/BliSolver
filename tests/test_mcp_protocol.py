@@ -32,6 +32,7 @@ EXPECTED_TOOL_ORDER = [
     "get_visual_context",
     "make_songcut",
     "get_songcut",
+    "review_songcut_lyrics",
     "probe_live_room",
     "start_live_capture",
     "get_live_capture",

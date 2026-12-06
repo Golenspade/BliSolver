@@ -9,18 +9,23 @@ import sys
 import threading
 import uuid
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
 from ..config import Settings
 from .cli import resolve_paths
+from .lyric_review import LyricCue, SongcutLyricReview
 from .models import Manifest
 from .state import atomic_json, identity, read_json
 
 _PROCS: dict[str, subprocess.Popen] = {}
 _LOCK = threading.Lock()
 SongcutJobId = Annotated[str, Field(pattern=r"^[a-f0-9]{32}$", max_length=32)]
+ReviewTime = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+ReviewCursor = Annotated[int, Field(ge=0)]
+ReviewWindows = Annotated[list[str], Field(max_length=60)]
+ReviewCues = Annotated[list[LyricCue], Field(max_length=400)]
 
 
 def start(manifest: dict, settings: Settings, output: str | None = None) -> dict:
@@ -106,6 +111,52 @@ def register(server, settings, start_budget, poll_budget, tool_result):
     @server.tool(annotations=ToolAnnotations(read_only_hint=True, open_world_hint=False))
     def get_songcut(job_id: SongcutJobId):
         """Read persisted songcut status/result: running/complete/partial/failed/unknown.
-        Artifact paths come from the producer. Complete means processing, never human review."""
+        Complete means the worker finished. To deliver lyrics, inspect and recheck with
+        review_songcut_lyrics. A raw lyrics file can exist with missed or invented words."""
         poll_budget.check()
-        return tool_result(poll(job_id, settings))
+        result = poll(job_id, settings)
+        if result.get("clips"):
+            result["lyrics_review_tool"] = "review_songcut_lyrics"
+        return tool_result(result)
+
+    @server.tool(annotations=ToolAnnotations(
+        read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False,
+    ))
+    def review_songcut_lyrics(
+        job_id: SongcutJobId,
+        clip_id: Annotated[str, Field(min_length=1, max_length=80)],
+        action: Literal["inspect", "window", "draft"],
+        cursor: ReviewCursor = 0,
+        start_s: ReviewTime | None = None,
+        end_s: ReviewTime | None = None,
+        window_ids: ReviewWindows | None = None,
+        cues: ReviewCues | None = None,
+    ):
+        """Review lyrics against a completed clip's rendered audio. Inspect first for the full
+        draft and suspect intervals. Window re-transcribes up to 31 seconds locally and returns
+        anchors [index, absolute seconds, token]. Ask for overlapping windows across the track.
+        Draft saves a separate LRC using checked windows and line cues. Window IDs are inferred
+        from the available evidence unless you explicitly limit them. Each cue has anchor
+        'window_id:index', text and optional kind 'lyric', 'uncertain' or 'clear'. Use clear
+        with empty text for an instrumental boundary. Preserve audible repetitions, mark unclear
+        words, and never guess timestamps. Read the songcut guide before editing.
+        """
+        try:
+            poll_budget.check()
+            result = poll(job_id, settings)
+            clip = next((item for item in result.get("clips", []) if item["id"] == clip_id), None)
+            if not clip or clip.get("status") != "complete":
+                raise ValueError("select a completed clip reported by get_songcut")
+            bundle = Path(clip["bundle_json"]).resolve()
+            if not bundle.is_relative_to(Path(result["output"]).resolve()):
+                raise ValueError("songcut bundle is outside the job output directory")
+            review = SongcutLyricReview(bundle, settings)
+            if action == "inspect":
+                return tool_result(review.inspect(cursor))
+            if action == "window" and start_s is not None and end_s is not None:
+                return tool_result(review.window(start_s, end_s))
+            if action == "draft" and cues:
+                return tool_result(review.write_draft(cues, window_ids))
+            raise ValueError("window needs start_s and end_s, draft needs cues with window anchors")
+        except (KeyError, OSError, RuntimeError, ValueError) as exc:
+            return tool_result({"status": "failed", "error": str(exc)})

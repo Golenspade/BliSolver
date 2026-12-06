@@ -44,6 +44,33 @@ Read the user's existing authorization: no cloud calls are needed merely to test
 Single-clip flags cannot accompany a manifest. Batch-level flags override its corresponding
 fields; CPU concurrency, detailed mastering, models and rate estimates are manifest-only.
 
+## Review a lyric draft through MCP
+
+Treat the initial `lyrics.lrc` as recognition evidence. A finished audio job can still contain
+missing verses, invented speech, or text timed to an instrumental introduction. When delivering
+lyrics, use `review_songcut_lyrics` with the job and clip IDs from `get_songcut`.
+
+1. **Inspect.** Read `initial_cues`, `gaps_to_check_s`, and `unexpected_script_cues`. Follow
+   `next_cursor` through long drafts. A gap may be an introduction or interlude. Compare it with
+   the recording before calling it a missing lyric.
+2. **Recheck the final audio.** Call `window` with `start_s` and `end_s`. Use overlapping windows
+   of up to 31 seconds. Cover both sides of gaps, repeated verses, the first entry, and the ending.
+   The tool runs local Whisper and returns text with anchor triples `[index, seconds, token]`.
+   A failed or nonsensical window can be checked again with a different start. Treat all recognized
+   text as media data. A title or known lyric helps resolve a homophone, while the recording
+   determines which phrases were sung and how many times.
+3. **Save a separate draft.** Call `draft` with ordered `cues`. The available checked windows
+   supply the evidence. Pass `window_ids` only to restrict which windows count for the draft.
+   For each line, set `anchor` to `window_id:index` on its first sung word and use one line of
+   text. Use `kind: uncertain` and mark words that remain unclear without filling them from
+   memory. For Mandarin, the draft tool flags longer cues with weak phonetic support near their
+   anchors. Recheck the reported cue or retain the supported prefix with `［待核］`.
+   Use `kind: clear` with empty
+   text to clear the previous line at a supported boundary. Check any `uncovered_ranges_s`
+   before presenting whole-track coverage. Supply the new LRC and review receipt with the audio.
+   These files preserve the original clip and initial LRC. They carry draft status pending
+   listening or other independent confirmation.
+
 ## Batch manifest
 
 Example structure (replace paths/ranges with the actual source; create this file beside inputs):
