@@ -13,14 +13,24 @@ if (!process.stdin.isTTY || !process.stdout.isTTY) {
   process.exit(1)
 }
 try {
-  const [{ runApp }, { backend }, { createBliSolverApp }] = await Promise.all([
-    import("tui"), import("./backend.mjs"), import("./app.mjs"),
+  const [{ runApp }, { createBackend }, { createBliSolverApp }, { openTrace }] = await Promise.all([
+    import("tui"), import("./backend.mjs"), import("./app.mjs"), import("./trace.mjs"),
   ])
-  const controller = createBliSolverApp(backend, { exit: () => app.stop() })
-  const app = runApp(controller.options)
-  const timer = setInterval(() => void controller.refresh(), 1250)
-  process.exitCode = await app.done()
-  clearInterval(timer)
+  const { record: trace, close: closeTrace } = openTrace(process.env.BLISOLVER_TUI_TRACE)
+  const backend = createBackend(trace)
+  let timer
+  try {
+    trace("start")
+    const controller = createBliSolverApp(backend, { exit: () => app.stop(), trace })
+    const app = runApp(controller.options)
+    timer = setInterval(() => void controller.refresh(), 500)
+    process.exitCode = await app.done()
+  } finally {
+    clearInterval(timer)
+    backend.close()
+    trace("exit", { code: process.exitCode })
+    if (closeTrace()) console.error("Could not finish writing BLISOLVER_TUI_TRACE.")
+  }
 } catch (error) {
   if (error.code === "ERR_MODULE_NOT_FOUND") console.error(install)
   else console.error("BliSolver TUI could not start:", error.message)

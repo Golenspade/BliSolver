@@ -13,8 +13,9 @@ const homeItems = [
   { value: "doctor", label: "Doctor · check setup", group: "Workspace", meta: "Runtime" },
 ]
 const jobKinds = ["all", "atlas", "live", "songcut"]
+const checkTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" })
 
-export function createBliSolverApp(backend, { open = openArtifact, exit = () => {} } = {}) {
+export function createBliSolverApp(backend, { open = openArtifact, exit = () => {}, trace = () => {} } = {}) {
   let screen = "home"
   let kind = "atlas"
   let frame
@@ -31,6 +32,7 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
   let noticeReturn
   let noticeText
   let recent = []
+  let jobsRequest
   let filter = "all"
   let query = ""
   let searching = false
@@ -38,10 +40,12 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
   let details
   let detailTab = "summary"
   let detailBusy = false
-  let eventCursor = 0
+  let eventCursor = null
   let eventFeed = []
   let eventsComplete = false
   let detailEpoch = 0
+  let checkedAt = ""
+  let observedStatus
 
   const redraw = () => frame?.redraw()
   const feedback = (value, failed = false) => {
@@ -50,9 +54,11 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
     redraw()
   }
   const goto = next => {
+    if (screen === "jobs" && next !== "jobs") jobsRequest = undefined
     if (screen === "detail" || screen === "confirm-stop") {
       if (next !== "detail" && next !== "confirm-stop") detailEpoch += 1
     }
+    if (screen !== next) trace("screen", { screen: next })
     screen = next
     feedback("")
   }
@@ -73,25 +79,35 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
     drafts[kind][edited.key] = value
     goto("form")
   }
-  const showJobs = (keepFilter = false) => {
+  const showJobs = async (keepFilter = false) => {
+    if (jobsRequest) return
     if (!keepFilter) { filter = "all"; query = "" }
     searching = false
     goto("jobs")
-    return busy("Loading recent jobs", async () => {
+    const request = jobsRequest = Symbol()
+    feedback("Loading recent jobs…")
+    try {
       const payload = await backend.job("list")
+      if (request !== jobsRequest) return
       if (payload.status === "failed") throw new Error(problems(payload.error).join(" "))
       recent = payload.jobs
       feedback(recent.length ? "" : "No saved jobs yet. Start one from Home.")
-    })
+    } catch (err) {
+      if (request === jobsRequest) feedback(err.message, true)
+    } finally {
+      if (request === jobsRequest) jobsRequest = undefined
+    }
   }
   const setDetail = selected => {
     job = selected
     detailEpoch += 1
     detailBusy = false
     details = null
-    eventCursor = 0
+    eventCursor = null
     eventFeed = []
     eventsComplete = false
+    checkedAt = ""
+    observedStatus = undefined
     detailTab = job.kind === "live" ? "events" : "summary"
     goto("detail")
     void refresh()
@@ -191,16 +207,21 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
         throw new Error(problems(next.error).join(" ") || "Could not refresh the current job.")
       }
       details = next
+      if (next.status !== observedStatus) {
+        observedStatus = next.status
+        trace("job", { kind: target.kind, jobId: target.id, status: next.status })
+      }
       if (target.kind === "live" && next.status === "unknown") eventsComplete = true
       if (target.kind === "live" && !eventsComplete && next.status !== "unknown") {
         const page = await backend.job("live-events", { job_id: target.id, cursor: eventCursor })
         if (epoch !== detailEpoch) return
         if (!Array.isArray(page.events)) throw new Error(problems(page.error).join(" ") || "Could not read the event journal.")
         if (page.journal_truncated) details.journal_truncated = true
-        eventFeed = [...eventFeed, ...page.events.map(eventLine)].slice(-400)
+        if (page.events.length) eventFeed = [...eventFeed, ...page.events.map(eventLine)].slice(-400)
         eventCursor = page.next_cursor
         eventsComplete = page.eof
       }
+      checkedAt = checkTime.format(new Date())
       if (error && !pending) feedback("")
     } catch (err) {
       if (epoch === detailEpoch) feedback(err.message, true)
@@ -291,7 +312,7 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
       lines("preview", probeLines(kind, result), body)
     } else if (screen === "jobs") {
       const shown = recent.filter(item => (filter === "all" || filter === item.kind) &&
-        [item.title, item.job_id, workflows[item.kind].title, statusLabel(item.status)]
+        [item.title, item.job_id, workflows[item.kind].title, statusLabel(item.status), item.room_id && "Room " + item.room_id]
           .join(" ").toLowerCase().includes(query.trim().toLowerCase()))
       const groups = new Set(shown.map(item => item.kind))
       const showSearch = searching || query
@@ -328,7 +349,8 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
         text(frame, listArea.x, listArea.y, "No jobs match this search.", theme.muted)
       }
     } else if (screen === "detail") {
-      const subtitle = statusLabel(details?.status) + " · " + job.id.slice(0, 8) + " · " + detailTab
+      const subtitle = [statusLabel(details?.status), job.id.slice(0, 8), detailTab,
+        checkedAt && "Checked " + checkedAt].filter(Boolean).join(" · ")
       const guide = detailTab === "artifacts" ? "Enter Open  Ctrl+Y Copy path  Esc Back  Ctrl+S Summary"
         : (job.kind === "live" ? "Esc Back  Ctrl+S Summary  Ctrl+E Events  Ctrl+A Files  Ctrl+L Log" +
           (active.has(details?.status) && details.status !== "stopping" ? "  X Stop" : "")
@@ -388,6 +410,8 @@ export function createBliSolverApp(backend, { open = openArtifact, exit = () => 
       noticeReturn = screen
       noticeText = message
       // Preserve the active monitor and resume its current state when the message is closed.
+      if (screen === "jobs") jobsRequest = undefined
+      trace("screen", { screen: "notice" })
       screen = "notice"
       redraw()
       return true

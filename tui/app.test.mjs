@@ -102,7 +102,7 @@ test("keyboard probes and captures a live room, pages real event fields, and gra
   visible(app, /Guard level 3/)
   visible(app, /live_start/)
   await refresh()
-  assert.deepEqual(calls.filter(([name]) => name === "live-events").map(([, request]) => request.cursor), [0, 420])
+  assert.deepEqual(calls.filter(([name]) => name === "live-events").map(([, request]) => request.cursor), [null, 420])
   press(app, "x")
   visible(app, /Stop capture\?/)
   press(app, "down", "enter")
@@ -173,11 +173,26 @@ test("recent jobs reopen from the persisted list and Doctor explains missing sta
   assert.equal(exited(), true)
 })
 
+test("Escape leaves the job list while it is loading and ignores its late result", async () => {
+  let complete
+  const { app, wait } = harness({
+    job: () => new Promise(resolve => { complete = resolve }),
+  })
+  press(app, "down", "down", "down", "enter")
+  await wait()
+  visible(app, /Loading recent jobs/)
+  press(app, "escape")
+  visible(app, /Media workbench/)
+  complete({ status: "failed", error: "Late list failure" })
+  await wait()
+  assert.doesNotMatch(app.screen().join("\n"), /Late list failure/)
+})
+
 test("human menu highlights an entire row and search filters the grouped task list", async () => {
   const { app, wait } = harness({
     job: operation => operation === "list" ? { jobs: [
       { kind: "atlas", job_id: "atlas-demo", at: 1796512300, title: "Caption test", status: "done" },
-      { kind: "live", job_id: "live-demo", at: 1796512301, title: "Room 287", status: "capturing" },
+      { kind: "live", job_id: "live-demo", at: 1796512301, title: "Fixture stream", room_id: 287, status: "capturing" },
     ] } : { status: "complete" },
   })
   visible(app, /Workflows/)
@@ -192,11 +207,15 @@ test("human menu highlights an entire row and search filters the grouped task li
   visible(app, /Caption test/)
   press(app, "/")
   app.type("capturing")
-  visible(app, /Room 287/)
+  visible(app, /Fixture stream/)
   assert.doesNotMatch(app.screen().join("\n"), /Caption test/)
   press(app, "enter", "escape")
   visible(app, /Caption test/)
-  visible(app, /Room 287/)
+  visible(app, /Fixture stream/)
+  press(app, "/")
+  app.type("room 287")
+  visible(app, /Fixture stream/)
+  assert.doesNotMatch(app.screen().join("\n"), /Caption test/)
 })
 
 test("handles missing runtime and input errors in the form without starting work", async () => {

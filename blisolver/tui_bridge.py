@@ -6,6 +6,7 @@ import json
 import os
 import re
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -14,6 +15,8 @@ from . import live_jobs
 from .cli import parse_args
 from .config import Settings
 from .songcut.state import redact
+
+READ_OPERATIONS = {"list", "atlas-get", "songcut-get", "live-get", "live-events"}
 
 
 def log_tail(path: Path, limit: int = 6000) -> str:
@@ -51,7 +54,11 @@ def list_jobs(settings: Settings) -> list[dict]:
         try:
             if kind == "live":
                 state = live_jobs.get(settings, job_id)
-                row["title"] = state.get("room", {}).get("title") or f"Room {state.get('room_id', '?')}"
+                row["room_id"] = state.get("room_id")
+                row["title"] = (
+                    (state.get("room") or {}).get("title") or (state.get("summary") or {}).get("title")
+                    or f"Room {row['room_id'] or '?'}"
+                )
             elif kind == "atlas":
                 state = atlas_job(settings, job_id, include_log=False)
                 row["title"] = state.get("title")
@@ -144,16 +151,25 @@ def dispatch(operation: str, request: dict, settings: Settings) -> dict:
             result["log"] = log_tail(settings.cache_dir / "live-jobs" / job_id / "worker.log")
         return result
     if operation == "live-events":
-        return live_jobs.events(settings, request["job_id"], request["cursor"], 100)
+        cursor = request["cursor"]
+        limit = live_jobs.MAX_RECENT_EVENTS if cursor is None else live_jobs.MAX_PAGE_EVENTS
+        return live_jobs.events(settings, request["job_id"], cursor, limit)
     if operation == "live-stop":
         return live_jobs.stop(settings, request["job_id"])
     raise ValueError("Unknown BliSolver terminal operation.")
 
 
-def main() -> None:
-    settings = Settings.load()
+def handle(raw: str, *, serving: bool = False) -> dict:
+    settings = None
+    request_id = None
     try:
-        message = json.load(sys.stdin)
+        message = json.loads(raw)
+        if not isinstance(message, dict):
+            raise TypeError("Expected a JSON object.")
+        request_id = message.get("id")
+        if serving and message.get("operation") not in READ_OPERATIONS:
+            raise ValueError("The job reader only accepts read operations.")
+        settings = Settings.load()
         result = dispatch(message["operation"], message.get("request", {}), settings)
     except ValidationError as exc:
         result = {
@@ -164,11 +180,21 @@ def main() -> None:
     except (ImportError, OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
         result = {"status": "failed", "bridge_error": True, "error": str(exc)}
     secrets = tuple(filter(None, (
-        settings.sessdata, os.getenv("BLISOLVER_SESSDATA"), os.getenv("SESSDATA"),
+        settings.sessdata if settings else None, os.getenv("BLISOLVER_SESSDATA"), os.getenv("SESSDATA"),
         os.getenv("DASHSCOPE_API_KEY"), os.getenv("LMSTUDIO_API_KEY"),
         os.getenv("AWS_SECRET_ACCESS_KEY"),
     )))
-    print(json.dumps(sanitize(result, secrets), ensure_ascii=False))
+    data = sanitize(result, secrets)
+    return {"id": request_id, "data": data} if serving else data
+
+
+def main() -> None:
+    serving = sys.argv[1:] == ["--serve"]
+    source = sys.stdin if serving else (sys.stdin.read(),)
+    for line in source:
+        with redirect_stdout(sys.stderr):
+            response = handle(line, serving=serving)
+        print(json.dumps(response, ensure_ascii=False), flush=True)
 
 
 def sanitize(value, secrets: tuple[str, ...], *, diagnostic: bool = False):

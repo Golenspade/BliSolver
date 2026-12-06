@@ -34,8 +34,14 @@ it using the terminal clipboard. Page Up and Page Down scroll text panes. A term
 
 The interface uses BliSolver's existing Python workers and cache. Closing it leaves started jobs
 available to reopen. Use the same `BLISOLVER_DATA_DIR` and cache configuration when returning to a job.
-Stop active live jobs through the confirmation in their detail view. The screen keeps the latest
-400 journal events in memory. Open the returned journal file for earlier events. The Python CLI
+Stop active live jobs through the confirmation in their detail view. The screen opens at the end
+of the journal and keeps up to 400 events in memory. Open the journal file for earlier events. The Python CLI
 and Agent Plugin can be used directly from the same checkout.
+
+The job header shows the last successful refresh time in your local timezone. Set
+`BLISOLVER_TUI_TRACE=/path/to/blisolver-tui.ndjson` when launching to append a diagnostic trace.
+Each line has a timestamp and session process ID. The trace records screen changes, job IDs and
+statuses, and backend operation timings. It omits form values, paths to job artifacts, credentials,
+and journal contents.
 
 Run the offline keyboard tests with `npm --prefix tui test`.

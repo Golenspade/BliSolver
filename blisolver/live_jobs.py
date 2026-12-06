@@ -12,6 +12,7 @@ import sys
 import uuid
 from pathlib import Path
 from threading import Thread
+from typing import BinaryIO
 
 from .config import PROJECT_ROOT, Settings
 from .live_runtime import (
@@ -29,6 +30,7 @@ from .state import FileLockBusy, atomic_json, file_lock, read_json
 JOB_PATTERN = r"^[a-f0-9]{32}$"
 ACTIVE = {"starting", "waiting", "capturing", "stopping"}
 MAX_PAGE_EVENTS = 100
+MAX_RECENT_EVENTS = 400
 _PAGE_BYTES = 256 * 1024
 _MAX_EVENT_BYTES = 1024 * 1024
 logger = logging.getLogger(__name__)
@@ -149,9 +151,35 @@ def stop(settings: Settings, job_id: str) -> dict:
     return get(settings, job_id)
 
 
-def events(settings: Settings, job_id: str, cursor: int, limit: int) -> dict:
-    if cursor < 0 or not 1 <= limit <= MAX_PAGE_EVENTS:
-        raise ValueError("use a nonnegative cursor and a limit from 1 to 100")
+def _tail_cursor(handle: BinaryIO, size: int, limit: int) -> int:
+    # Leave room for one large complete event and a partially written event at the end.
+    first = max(0, size - _PAGE_BYTES - 2 * (_MAX_EVENT_BYTES + 1))
+    handle.seek(first)
+    tail = handle.read(size - first)
+    end = tail.rfind(b"\n") + 1
+    if len(tail) - end > _MAX_EVENT_BYTES:
+        raise ValueError("a journal event exceeds the supported page size")
+    cursor = end
+    for _ in range(limit):
+        if cursor == 0:
+            break
+        boundary = tail.rfind(b"\n", 0, cursor - 1)
+        if boundary < 0 and first:
+            if cursor == end:
+                raise ValueError("a journal event exceeds the supported page size")
+            break
+        start = boundary + 1
+        if cursor != end and end - start > _PAGE_BYTES:
+            break
+        cursor = start
+    return first + cursor
+
+
+def events(settings: Settings, job_id: str, cursor: int | None, limit: int) -> dict:
+    """Page forward from a byte cursor, or start with the recent window for the TUI."""
+    max_events = MAX_RECENT_EVENTS if cursor is None else MAX_PAGE_EVENTS
+    if (cursor is not None and cursor < 0) or not 1 <= limit <= max_events:
+        raise ValueError(f"use a nonnegative cursor and a limit from 1 to {max_events}")
     _, state = _lookup(settings, job_id)
     status = state["status"]
     if status == "unknown":
@@ -159,7 +187,7 @@ def events(settings: Settings, job_id: str, cursor: int, limit: int) -> dict:
     terminal = status not in ACTIVE
     page = {
         "job_id": job_id, "status": status,
-        "events": [], "next_cursor": cursor, "eof": terminal,
+        "events": [], "next_cursor": cursor or 0, "eof": terminal,
     }
     if "events_jsonl" not in state:
         if cursor:
@@ -168,6 +196,9 @@ def events(settings: Settings, job_id: str, cursor: int, limit: int) -> dict:
     journal = Path(state["events_jsonl"])
     with journal.open("rb") as handle:
         size = handle.seek(0, os.SEEK_END)
+        if cursor is None:
+            cursor = _tail_cursor(handle, size, limit)
+            page["next_cursor"] = cursor
         if cursor > size:
             raise ValueError("cursor is past the journal; use a returned next_cursor")
         if cursor:
