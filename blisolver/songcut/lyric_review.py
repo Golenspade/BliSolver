@@ -21,7 +21,6 @@ from .state import atomic_json, file_lock, identity, read_json, sha256
 
 _REVIEW_VERSION = 1
 _MAX_WINDOW_S = 31
-_MAX_WINDOWS_PER_DRAFT = 60
 _DTW_MODELS = (
     'large-v3-turbo', 'large-v3', 'large-v2', 'large-v1',
     'medium.en', 'medium', 'small.en', 'small', 'base.en', 'base', 'tiny.en', 'tiny',
@@ -118,8 +117,6 @@ class SongcutLyricReview:
         if window_ids is None:
             window_ids = [path.stem for path in (self.store / 'windows').glob('*.json')]
         keys = sorted(set(window_ids))
-        if len(keys) > _MAX_WINDOWS_PER_DRAFT:
-            raise ValueError('select at most 60 checked windows for this draft')
         windows = {key: self._load_window(key) for key in keys}
         anchors = {
             f'{key}:{token[0]}': token[1]

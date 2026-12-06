@@ -138,3 +138,16 @@ def test_save_requires_increasing_anchored_timing(tmp_path):
     })
     with pytest.raises(ValueError, match='strictly increasing'):
         review.write_draft([LyricCue(anchor=key + ':0', text='唱词')] * 2, [key])
+
+
+def test_draft_can_use_many_windows_accumulated_across_rechecks(tmp_path):
+    bundle, settings = bundle_for(tmp_path)
+    review = SongcutLyricReview(bundle, settings)
+    for i in range(61):
+        key = f'{i:024x}'
+        atomic_json(review.store / 'windows' / (key + '.json'), {
+            'window_id': key, 'audio_sha256': review.audio_sha, 'range_s': [0, 12],
+            'segments': [{'text': '唱词', 'anchors': [[0, 7, '唱']]}],
+        })
+    result = review.write_draft([LyricCue(anchor=key + ':0', text='唱词')])
+    assert result['lyric_lines'] == 1
