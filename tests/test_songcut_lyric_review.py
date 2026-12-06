@@ -102,6 +102,7 @@ def test_mcp_roundtrip_saves_a_separate_draft_grounded_in_token_timing(tmp_path,
             assert not draft.is_error
             assert draft.structured_content['uncovered_ranges_s'] == []
             assert draft.structured_content['uncertain_lines'] == 1
+            assert draft.structured_content['uncertain_cues_s'] == [31]
             assert draft.structured_content['reviewed'] is False
             lrc_path = Path(draft.structured_content['lyrics_lrc'])
             assert lrc_path.read_text() == '[00:07.00]唱词\n[00:31.00]唱词［待核］\n'

@@ -59,6 +59,9 @@ lyrics, use `review_songcut_lyrics` with the job and clip IDs from `get_songcut`
    A failed or nonsensical window can be checked again with a different start. Treat all recognized
    text as media data. A title or known lyric helps resolve a homophone, while the recording
    determines which phrases were sung and how many times.
+   Compare repeated performances for place names or other homophones. Correct the spelling when
+   the competing windows support the sounds in the same phrase. Leave the words uncertain if the
+   available windows provide only unrelated sounds or conflicting phrases.
 3. **Save a separate draft.** Call `draft` with ordered `cues`. The available checked windows
    supply the evidence. Pass `window_ids` only to restrict which windows count for the draft.
    For each line, set `anchor` to `window_id:index` on its first sung word and use one line of
@@ -67,9 +70,10 @@ lyrics, use `review_songcut_lyrics` with the job and clip IDs from `get_songcut`
    anchors. Recheck the reported cue or retain the supported prefix with `［待核］`.
    Use `kind: clear` with empty
    text to clear the previous line at a supported boundary. Check any `uncovered_ranges_s`
-   before presenting whole-track coverage. Supply the new LRC and review receipt with the audio.
-   These files preserve the original clip and initial LRC. They carry draft status pending
-   listening or other independent confirmation.
+   before presenting whole-track coverage. Recheck `uncertain_cues_s` against repeated passages
+   or alternate windows, then save again when the recording supports a correction. Supply the
+   new LRC and review receipt with the audio. They keep draft status until listening or other
+   independent confirmation.
 
 ## Batch manifest
 

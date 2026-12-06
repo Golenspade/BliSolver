@@ -154,10 +154,11 @@ class SongcutLyricReview:
             pending = lyric.with_suffix('.tmp')
             pending.write_text(lrc(rows), encoding='utf-8')
             pending.replace(lyric)
+        uncertain = [cue['start'] for cue in rows if cue['kind'] == 'uncertain']
         return {'status': 'draft', 'review_status': 'draft', 'reviewed': False,
                 'lyrics_lrc': str(lyric), 'review_json': str(draft / 'review.json'),
                 'audio_sha256': self.audio_sha, 'lyric_lines': sum(c['kind'] != 'clear' for c in rows),
-                'uncertain_lines': sum(c['kind'] == 'uncertain' for c in rows),
+                'uncertain_lines': len(uncertain), 'uncertain_cues_s': uncertain,
                 'uncovered_ranges_s': uncovered}
 
     def _load_window(self, key: str) -> dict:
