@@ -8,6 +8,12 @@
 
 ---
 
+## 使用终端工作台
+
+在仓库根目录用 Node.js 24 或更高版本运行 `npm --prefix tui ci`，然后运行
+`node tui/main.mjs`。[终端工作台指南](tui/README.md) 介绍 Python 环境、点播入库、
+直播采集、制作歌切以及如何重新打开已有任务。
+
 ## Agent 从这里开始
 
 **使用本仓库处理视频前，先读取 [blisolver-video-ingestion / SKILL.md](skills/blisolver-video-ingestion/SKILL.md)。**
@@ -72,7 +78,7 @@ uv pip install --python .venv/bin/python -e ".[songcut,mcp]"
 使用相同的 `--out` 重跑可以恢复任务，单曲失败会单独报告。
 云端付费提交记录会在轮询前保存，提交结果不明确时等待核对。
 预算按可配置单价估算。输出根目录的 `STOP` 文件可阻止新的付费请求，已有 Filetrans 任务仍可查询结果。
-MCP 提供 `make_songcut` 和 `get_songcut`。批次清单、参数、存储、计费和恢复规则见
+MCP 提供 `make_songcut` 和 `get_songcut`。用 `review_songcut_lyrics` 检查歌词缺口、分窗复查实际音频并另存草稿。批次清单、参数、存储、计费和恢复规则见
 [制作歌切指南](skills/blisolver-video-ingestion/references/songcut.md)。
 
 ## B 站直播采集

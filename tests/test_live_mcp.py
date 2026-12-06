@@ -69,6 +69,29 @@ def test_worker_death_preserves_complete_journal_lines(tmp_path):
     assert not (job / "stop").exists()
 
 
+def test_recent_window_starts_at_complete_utf8_events_and_resumes_forward(tmp_path):
+    settings = Settings(cache_dir=tmp_path / "cache")
+    job_id = "a" * 32
+    job = settings.cache_dir / "live-jobs" / job_id
+    journal = tmp_path / "events.jsonl"
+    rows = [{"msg": f"{i} 条弹幕 " + "长" * 250} for i in range(4000)]
+    contents = "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows).encode()
+    journal.write_bytes(contents + b'{"msg":')
+    atomic_json(job / "request.json", {"room_id": 7})
+    atomic_json(job / "result.json", {"status": "partial", "events_jsonl": str(journal)})
+
+    page = live_jobs.events(settings, job_id, None, 12)
+    assert page["events"] == rows[-12:]
+    assert page["next_cursor"] == len(contents)
+    assert live_jobs.events(settings, job_id, 0, 1)["events"] == rows[:1]
+
+    with journal.open("ab") as handle:
+        handle.write(b'"recovered"}\n')
+    following = live_jobs.events(settings, job_id, page["next_cursor"], 12)
+    assert following["events"] == [{"msg": "recovered"}]
+    assert following["eof"]
+
+
 @pytest.fixture
 def fake_live_source(tmp_path):
     pytest.importorskip("blivedm")

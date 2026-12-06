@@ -10,11 +10,11 @@ generalized (see §Changes-from-bili-tool at the end).
 
 ## MCP transport and tool errors
 
-The stdio MCP endpoint uses the official Python SDK 2.x and supports **2026-07-28**, the current
-stable protocol verified on 2026-09-05, with SDK-provided **2025-11-25** compatibility. Modern
+The stdio MCP endpoint uses the official Python SDK 2.3 or later in the 2.x series and supports
+**2026-07-28**, with SDK-provided **2025-11-25** compatibility. Modern
 requests are self-describing and do not require `initialize`; `server/discover`, `resultType`, and
-list cache hints are handled by the SDK. BliSolver does not enable the Tasks extension: `job_id`
-is explicit application state, persisted under the configured data directory.
+list cache hints are handled by the SDK. BliSolver advertises no subscriptions. Jobs use explicit
+`job_id` application state persisted under the configured data directory.
 
 The server also exposes core MCP resources for progressive guidance: read
 `blisolver://guidance/SKILL.md`, then only the needed `blisolver://guidance/references/<name>.md`.
@@ -43,9 +43,15 @@ regressions live in `tests/test_mcp_protocol.py`.
 ## CLI verbs
 
 ```bash
+blisolver schema [command]      # discover commands and arguments as one JSON document
 blisolver ingest <url> [flags]   # full pipeline -> a bundle directory (path reported by --json)
 blisolver probe  <url>           # cheap pre-flight metadata only, no media
 ```
+
+`blisolver schema` emits a document in the frozen [CLI Spec v0.2 schema format](https://clispec.dev/spec/v0.2/)
+without loading settings or accessing the network. Pass `--format json` before a command to
+request its existing JSON result. The command's default behavior, exit codes, and legacy flags
+still apply. The `mcp` verb uses JSON-RPC over stdio and supplies its own discovery.
 
 There is no bare-url form. Supported sources: `bilibili.com`, `youtube.com`.
 

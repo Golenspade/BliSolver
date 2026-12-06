@@ -23,7 +23,7 @@ This file is the shared workflow. Do not preload every reference or script sourc
 | Current stage or need | Read before acting |
 |---|---|
 | 直播采集: check a Bilibili live room, capture interactions, read events or stop a capture | [Live capture guide](references/live.md) |
-| 制作歌切: audio cutting, recording dedup, mastering, cloud ASR or live lyrics | [Songcut guide](references/songcut.md) |
+| 制作歌切: audio cutting, mastering, ASR, or checking lyrics against the rendered audio | [Songcut guide](references/songcut.md) |
 | Local CLI: first operation, flags, language, output fields | [CLI contract](references/cli-contract.md) |
 | MCP: first tool call, modes, polling and errors | [MCP contract](references/mcp-contract.md) |
 | Missing runtime, doctor warning, installation or recovery | [Operational runbook](references/operational-runbook.md) |
@@ -41,6 +41,9 @@ The reference URI is `blisolver://guidance/` followed by its path above, for exa
 paths or web URLs. Read only the selected resource. Scripts require a local complete checkout;
 use MCP tools when the client has no shell. If the host exposes neither resources nor local files,
 have it expose the guidance or attach the skill before proceeding; do not invent a read-skill tool.
+
+For a songcut with lyrics, use the songcut guide's review sequence before handoff. The lyrics
+are a separate deliverable from the audio, with their own evidence and review status.
 
 ## Local runtime anchor
 

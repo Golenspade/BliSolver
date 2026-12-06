@@ -59,7 +59,7 @@ def _cli_surface() -> tuple[set[str], dict[str, set[str]]]:
 
     parser = build_parser()
     sub = next(a for a in parser._actions if getattr(a, "choices", None))
-    surface = {}
+    surface = {"": {option for action in parser._actions for option in action.option_strings}}
     for verb, verb_parser in sub.choices.items():
         surface[verb] = {
             opt

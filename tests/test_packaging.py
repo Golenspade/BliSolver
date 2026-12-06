@@ -234,13 +234,15 @@ def test_mcp_server_builds_against_the_installed_mcp():
     assert server.version == __version__
 
 
-def test_mcp_dependency_selects_only_the_supported_sdk_major():
-    """The server uses the stable SDK 2.x API and must not resolve an incompatible major."""
+def test_mcp_dependency_selects_only_the_supported_sdk_versions():
+    """The server needs the SDK 2.3 subscription switch and must stay within major 2."""
     specs = manifest()["project"]["optional-dependencies"]["mcp"]
     spec = next(s for s in specs if s.lower().startswith("mcp"))
     supported = Requirement(spec).specifier
 
-    assert "2.0.0" in supported
+    assert "2.3.0" in supported
+    assert "2.4.0" in supported
+    assert "2.2.0" not in supported
     assert "1.999.999" not in supported
     assert "3.0.0" not in supported
     assert "3.0.1" not in supported

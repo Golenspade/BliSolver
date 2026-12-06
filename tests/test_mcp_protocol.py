@@ -32,6 +32,7 @@ EXPECTED_TOOL_ORDER = [
     "get_visual_context",
     "make_songcut",
     "get_songcut",
+    "review_songcut_lyrics",
     "probe_live_room",
     "start_live_capture",
     "get_live_capture",
@@ -304,3 +305,5 @@ def test_modern_stdio_wire_is_stateless_and_reports_complete_results(tmp_path: P
     capabilities = responses[1]["result"]["capabilities"]
     assert not capabilities.get("extensions")
     assert not capabilities.get("logging")
+    assert not capabilities["resources"].get("subscribe")
+    assert all(not capabilities[name].get("listChanged") for name in ("prompts", "resources", "tools"))

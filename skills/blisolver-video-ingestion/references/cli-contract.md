@@ -9,6 +9,7 @@ and the source disagree, the source wins and this file is a bug.
 blisolver ingest <url> [flags]
 blisolver probe  <url>
 blisolver doctor [--json]
+blisolver schema [command]
 blisolver mcp
 blisolver live   <room_id> [flags]
 ```
@@ -21,12 +22,20 @@ Reach these through `scripts/blisolver_cli.py`, which resolves an interpreter th
 dependencies and then forwards arguments verbatim. The wrapper adds exactly two options of its own,
 both of which must precede the verb: `--plugin-root PATH` and `--show-command`.
 
+Use `blisolver schema` to discover the command and argument surface as one JSON document in the
+frozen [CLI Spec v0.2 schema format](https://clispec.dev/spec/v0.2/). For example, `blisolver schema
+live` narrows the document to a single command. Schema discovery needs no settings, media, or
+network. Pass `--format json` before an ordinary command to request its existing JSON response.
+Existing `--json` flags and default output still work. Launch the `mcp` verb using its own stdio
+contract.
+
 ## Stream discipline
 
 | Verb | stdout | stderr |
 |---|---|---|
 | `probe` | one `ProbeResult` JSON object | errors |
 | `doctor` | one JSON object with `--json`, otherwise a grouped report | nothing |
+| `schema` | one JSON document | argument errors |
 | `ingest` | one result envelope with `--json`, otherwise **nothing** | all progress, warnings, notes |
 | `mcp` | JSON-RPC only | server logs |
 | `live` | one room probe or capture result with `--json`, otherwise **nothing** | all progress and diagnostics |

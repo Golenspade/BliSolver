@@ -290,6 +290,8 @@ def test_atomic_job_write_preserves_previous_record_on_failure(tmp_path, monkeyp
 def test_tool_call_budget_is_shared_safely_across_worker_threads(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
 
+    from mcp.server.mcpserver.exceptions import ToolError
+
     from blisolver.mcp.server import _CallBudget
 
     monkeypatch.setattr("blisolver.mcp.server.time.monotonic", lambda: 100.0)
@@ -299,7 +301,7 @@ def test_tool_call_budget_is_shared_safely_across_worker_threads(monkeypatch):
         try:
             budget.check()
             return True
-        except ValueError:
+        except ToolError:
             return False
 
     with ThreadPoolExecutor(max_workers=8) as pool:

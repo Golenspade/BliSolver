@@ -13,6 +13,7 @@ from blisolver import doctor
 from blisolver.config import Settings
 from blisolver.mcp import guidance
 from blisolver.mcp.server import build_server
+from tests.test_mcp_protocol import EXPECTED_TOOL_ORDER
 
 
 def _settings(tmp_path: Path) -> Settings:
@@ -108,7 +109,7 @@ def test_missing_wheel_guidance_degrades_without_breaking_tools(
 
     async def inspect() -> None:
         async with Client(build_server(_settings(tmp_path)), mode=mode) as client:
-            assert len((await client.list_tools()).tools) == 12
+            assert [tool.name for tool in (await client.list_tools()).tools] == EXPECTED_TOOL_ORDER
             result = await client.read_resource(guidance.GUIDANCE_URI)
             assert "complete BliSolver repository/plugin checkout" in result.contents[0].text
             assert "Python wheel alone" in result.contents[0].text
@@ -130,7 +131,7 @@ def test_skill_directory_symlink_cannot_escape_project(tmp_path: Path, monkeypat
         async with Client(build_server(_settings(tmp_path))) as client:
             result = await client.read_resource(guidance.GUIDANCE_URI)
             assert result.contents[0].text == guidance._MISSING_GUIDANCE
-            assert len((await client.list_tools()).tools) == 12
+            assert [tool.name for tool in (await client.list_tools()).tools] == EXPECTED_TOOL_ORDER
 
     asyncio.run(inspect())
 
@@ -161,7 +162,7 @@ def test_doctor_reuses_current_settings_without_disclosing_secrets(
 
 def test_raw_modern_stdio_exposes_entry_without_prior_discovery(tmp_path: Path) -> None:
     # Reuse only the byte-level transport helper, never the SDK client's initialization.
-    from tests.test_mcp_protocol import EXPECTED_TOOL_ORDER, _raw_stdio_exchange, _request
+    from tests.test_mcp_protocol import _raw_stdio_exchange, _request
 
     responses = asyncio.run(_raw_stdio_exchange(tmp_path, [
         _request(1, "tools/list"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field, StrictInt
 
@@ -26,7 +27,7 @@ def register(server, settings, probe_budget, start_budget, poll_budget, tool_res
             if budget is not None:
                 budget.check()
             payload = operation(*args, **kwargs)
-        except (OSError, RuntimeError, ValueError) as exc:
+        except (OSError, RuntimeError, ToolError, ValueError) as exc:
             payload = {"status": "failed", "error": capture_error(exc)}
         return tool_result(payload)
 
