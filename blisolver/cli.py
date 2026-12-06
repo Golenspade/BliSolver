@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import __version__
 from .cache import fs_key, load_json, save_json
 from .config import Settings
 from .danmaku import represent_danmaku
@@ -51,7 +52,9 @@ def build_parser() -> argparse.ArgumentParser:
     something a reader has to notice.
     """
     p = argparse.ArgumentParser(prog="blisolver", description=__doc__)
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
+    p.add_argument("--format", choices=["json"], help="emit the command's existing JSON result")
 
     ingest = sub.add_parser("ingest", help="run the full ingest pipeline for a video/part")
     ingest.add_argument("url")
@@ -143,11 +146,20 @@ def build_parser() -> argparse.ArgumentParser:
     from .songcut.cli import add_parser as add_songcut_parser
     add_songcut_parser(sub)
 
+    schema = sub.add_parser("schema", help="describe commands and arguments as JSON without setup")
+    schema.add_argument("name", nargs="?", choices=sub.choices, help="narrow the schema to one command")
+
     return p
 
 
-def parse_args(argv=None) -> argparse.Namespace:
-    return build_parser().parse_args(argv)
+def parse_args(argv=None, *, parser: argparse.ArgumentParser | None = None) -> argparse.Namespace:
+    parser = parser if parser is not None else build_parser()
+    args = parser.parse_args(argv)
+    if args.format == "json":
+        if args.command == "mcp":
+            parser.error("mcp uses its own JSON-RPC stdio protocol. Launch it without --format.")
+        args.as_json = True
+    return args
 
 
 def apply_overrides(settings: Settings, args) -> None:
@@ -562,7 +574,13 @@ def main(argv=None) -> int:
     except Exception:
         pass
 
-    args = parse_args(argv)
+    parser = build_parser()
+    args = parse_args(argv, parser=parser)
+    if args.command == "schema":
+        from .cli_schema import command_schema
+
+        print(json.dumps(command_schema(parser, args.name), ensure_ascii=False))
+        return 0
     if args.command == "songcut":
         from .songcut.cli import main as songcut_main
         return songcut_main(args)

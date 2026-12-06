@@ -34,6 +34,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Annotated, Literal
 
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field
 
@@ -42,7 +43,7 @@ from ..config import PROJECT_ROOT, Settings
 from ..player_api import BrowserCookiesUnavailable
 from ..probe import probe as _probe
 from ..providers.base import select_provider
-from ..transcribe import require_whisper_runtime
+from ..transcribe import ASRPreflightError, require_whisper_runtime
 from .guidance import SERVER_INSTRUCTIONS, register_guidance
 
 # --- job store -----------------------------------------------------------------------
@@ -68,7 +69,7 @@ class _CallBudget:
                 self._calls.popleft()
             if len(self._calls) >= self.limit:
                 retry_after = max(1, int(60 - (now - self._calls[0])) + 1)
-                raise ValueError(f"tool rate limit reached; retry after {retry_after} seconds")
+                raise ToolError(f"tool rate limit reached; retry after {retry_after} seconds")
             self._calls.append(now)
 
 
@@ -389,7 +390,7 @@ def build_server(settings: Settings | None = None):
     default loads from env/.env."""
     from mcp.server import MCPServer
 
-    s = MCPServer("blisolver", version=__version__, instructions=SERVER_INSTRUCTIONS)
+    s = MCPServer("blisolver", version=__version__, instructions=SERVER_INSTRUCTIONS, subscriptions=False)
     _settings = settings or Settings.load()
     register_guidance(s, _settings)
     poll_budget = _CallBudget(120)
@@ -423,7 +424,10 @@ def build_server(settings: Settings | None = None):
         Each call starts a new job. Limit: 4 starts per minute per server process.
         First read resources/read blisolver://guidance/SKILL.md for the workflow."""
         start_budget.check()
-        rec = start_ingest_job(url, mode, _settings)
+        try:
+            rec = start_ingest_job(url, mode, _settings)
+        except ASRPreflightError as exc:
+            raise ToolError(str(exc)) from exc
         return _tool_result({
             "job_id": rec.job_id, "status": "running", "canonical_id": rec.canonical_id,
             "part": rec.part, "mode": rec.mode,

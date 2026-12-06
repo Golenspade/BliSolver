@@ -77,11 +77,15 @@ To run the server by hand for debugging, invoke `bin/blisolver-mcp` directly; it
 
 ## Protocol versions and state boundary
 
-The server is built with the official Python SDK 2.x `MCPServer`. On the same stdio transport it
+The server is built with the official Python SDK `mcp>=2.3,<3` and `MCPServer`. On the same stdio transport it
 serves modern MCP `2026-07-28` self-describing requests (with optional capability discovery through
 `server/discover`) and retains SDK-provided legacy MCP `2025-11-25` compatibility through
 `initialize`. `stateless_http` is an HTTP transport option, not an MCP `2026-07-28` switch, so it
 does not belong in this stdio server.
+
+Tool and resource lists are static within the running process. The server advertises no
+subscriptions. Anticipated tool errors such as an admission limit or missing local Whisper
+dependencies include a fix or retry instruction in the tool result.
 
 Modern protocol dispatch does not carry a hidden server session. BliSolver's ingest lifecycle is
 application state instead: `extract_transcript` returns a `job_id`, every polling call sends that

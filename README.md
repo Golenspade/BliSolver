@@ -200,7 +200,8 @@ client-managed data directory and survive a plugin update.
 
 ### MCP protocol compatibility
 
-The stdio server uses the official Python SDK 2.x `MCPServer`. Modern clients speak MCP
+The stdio server uses the official Python SDK 2.3 or later in the 2.x series. Refresh an existing
+virtual environment with `uv pip install --python .venv/bin/python -e ".[mcp]"`. Modern clients speak MCP
 `2026-07-28` with self-describing requests and may discover capabilities through
 `server/discover`; SDK-provided legacy negotiation keeps MCP `2025-11-25` clients working through
 `initialize`. Because this is a stdio server, it does not use the HTTP-only `stateless_http`
@@ -225,8 +226,12 @@ for exact limits, compatibility behavior, and offline wire-test coverage.
 blisolver ingest <url> [options]
 blisolver probe  <url>
 blisolver doctor [--json]
+blisolver schema [command]
 blisolver mcp
 ```
+
+Use `blisolver schema live` to discover live capture arguments as JSON. For a JSON preflight
+report, run `blisolver --format json doctor`.
 
 ### Options
 
