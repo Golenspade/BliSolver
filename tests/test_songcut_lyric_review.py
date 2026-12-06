@@ -95,10 +95,11 @@ def test_mcp_roundtrip_saves_a_separate_draft_grounded_in_token_timing(tmp_path,
             assert one == repeat and calls == [(0, 28), (24, 48)]
             fail = await call('draft', window_ids=[one], cues=[{'anchor': two + ':0', 'text': '唱词'}])
             assert fail.is_error
-            draft = await call('draft', cues=[
+            cues = [
                 {'anchor': one + ':0', 'text': '唱词'},
-                {'anchor': two + ':0', 'text': '唱词［待核］', 'kind': 'uncertain'},
-            ])
+                {'anchor': two + ':0', 'text': '唱词', 'kind': 'uncertain'},
+            ]
+            draft = await call('draft', cues=cues)
             assert not draft.is_error
             assert draft.structured_content['uncovered_ranges_s'] == []
             assert draft.structured_content['uncertain_lines'] == 1
@@ -106,6 +107,9 @@ def test_mcp_roundtrip_saves_a_separate_draft_grounded_in_token_timing(tmp_path,
             assert draft.structured_content['reviewed'] is False
             lrc_path = Path(draft.structured_content['lyrics_lrc'])
             assert lrc_path.read_text() == '[00:07.00]唱词\n[00:31.00]唱词［待核］\n'
+            cues[1]['text'] += '［待核］'
+            same_draft = await call('draft', cues=cues)
+            assert same_draft.structured_content == draft.structured_content
             assert sha256(old_lrc) == old_digest
 
     asyncio.run(exercise())

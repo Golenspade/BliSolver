@@ -21,6 +21,7 @@ from .state import atomic_json, file_lock, identity, read_json, sha256
 
 _REVIEW_VERSION = 1
 _MAX_WINDOW_S = 31
+_UNCERTAIN_MARK = '［待核］'
 _DTW_MODELS = (
     'large-v3-turbo', 'large-v3', 'large-v2', 'large-v1',
     'medium.en', 'medium', 'small.en', 'small', 'base.en', 'base', 'tiny.en', 'tiny',
@@ -134,7 +135,10 @@ class SongcutLyricReview:
                                  'with strictly increasing LRC times')
             if (cue.kind == 'clear') != (cue.text == ''):
                 raise ValueError('only clear cues may have empty text')
-            rows.append({'start': start, **cue.model_dump()})
+            text = cue.text
+            if cue.kind == 'uncertain' and not text.endswith(_UNCERTAIN_MARK):
+                text += _UNCERTAIN_MARK
+            rows.append({'start': start, 'anchor': cue.anchor, 'text': text, 'kind': cue.kind})
             previous = start
         if not any(c['kind'] != 'clear' for c in rows):
             raise ValueError('include at least one lyric or explicitly uncertain cue')
@@ -188,7 +192,7 @@ def _check_mandarin_cues(rows: list[dict], windows, duration: float) -> None:
     for i, (row, end) in enumerate(zip(rows, ends, strict=True), 1):
         if row['kind'] == 'clear':
             continue
-        plain = row['text'].removesuffix('［待核］').strip()
+        plain = row['text'].removesuffix(_UNCERTAIN_MARK).strip()
         wanted = _syllables(plain)
         if len(wanted) >= 5 and not _matches_mandarin(wanted, streams, row['start'], end):
             raise ValueError(f'cue {i} at {row["start"]:.3f}s lacks enough aligned Mandarin evidence. '

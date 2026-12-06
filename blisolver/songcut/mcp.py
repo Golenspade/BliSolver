@@ -138,8 +138,9 @@ def register(server, settings, start_budget, poll_budget, tool_result):
         Draft saves a separate LRC using checked windows and line cues. Window IDs are inferred
         from the available evidence unless you explicitly limit them. Each cue has anchor
         'window_id:index', text and optional kind 'lyric', 'uncertain' or 'clear'. Use clear
-        with empty text for an instrumental boundary. Preserve audible repetitions, mark unclear
-        words, and never guess timestamps. Read the songcut guide before editing.
+        with empty text for an instrumental boundary. Uncertain cues are marked in the LRC.
+        Preserve audible repetitions, mark unclear words, and never guess timestamps.
+        Read the songcut guide before editing.
         """
         try:
             poll_budget.check()
